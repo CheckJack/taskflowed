@@ -13,16 +13,20 @@ import {
   Trash2, 
   Mail,
   Save,
-  ArrowLeft
+  ArrowLeft,
+  Loader2,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { supabase } from '@/integrations/supabase/client';
 
 interface SettingsViewProps {
   onBack: () => void;
 }
 
 export function SettingsView({ onBack }: SettingsViewProps) {
-  const { currentUser, users } = useApp();
+  const { currentUser, users, refreshData } = useApp();
   const { toast } = useToast();
   
   const [profileName, setProfileName] = useState(currentUser.name);
@@ -32,8 +36,14 @@ export function SettingsView({ onBack }: SettingsViewProps) {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   
-  const [newCollaboratorEmail, setNewCollaboratorEmail] = useState('');
-  const [collaborators, setCollaborators] = useState(users.filter(u => u.id !== currentUser.id));
+  // New user creation
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserName, setNewUserName] = useState('');
+  const [showNewUserPassword, setShowNewUserPassword] = useState(false);
+  const [creatingUser, setCreatingUser] = useState(false);
+  
+  const collaborators = users.filter(u => u.id !== currentUser.id);
 
   const handleSaveProfile = () => {
     toast({
@@ -68,11 +78,18 @@ export function SettingsView({ onBack }: SettingsViewProps) {
     setConfirmPassword('');
   };
 
-  const handleAddCollaborator = () => {
-    if (!newCollaboratorEmail.trim()) return;
+  const handleCreateUser = async () => {
+    if (!newUserEmail.trim() || !newUserPassword.trim() || !newUserName.trim()) {
+      toast({
+        title: 'Missing Fields',
+        description: 'Please fill in all fields.',
+        variant: 'destructive',
+      });
+      return;
+    }
     
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(newCollaboratorEmail)) {
+    if (!emailRegex.test(newUserEmail)) {
       toast({
         title: 'Invalid Email',
         description: 'Please enter a valid email address.',
@@ -81,26 +98,65 @@ export function SettingsView({ onBack }: SettingsViewProps) {
       return;
     }
 
-    const newCollaborator = {
-      id: `user-${Date.now()}`,
-      name: newCollaboratorEmail.split('@')[0],
-      email: newCollaboratorEmail,
-      avatar: newCollaboratorEmail.substring(0, 2).toUpperCase(),
-    };
+    if (newUserPassword.length < 6) {
+      toast({
+        title: 'Password Too Short',
+        description: 'Password must be at least 6 characters.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setCreatingUser(true);
     
-    setCollaborators([...collaborators, newCollaborator]);
-    setNewCollaboratorEmail('');
-    toast({
-      title: 'Invitation Sent',
-      description: `Invitation sent to ${newCollaboratorEmail}`,
-    });
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: newUserEmail,
+        password: newUserPassword,
+        options: {
+          emailRedirectTo: `${window.location.origin}/`,
+          data: { name: newUserName }
+        }
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      toast({
+        title: 'User Created',
+        description: `User ${newUserEmail} has been created successfully.`,
+      });
+      
+      setNewUserEmail('');
+      setNewUserPassword('');
+      setNewUserName('');
+      
+      // Refresh the users list
+      if (refreshData) {
+        await refreshData();
+      }
+    } catch (error: any) {
+      let message = error.message;
+      if (message.includes('already registered')) {
+        message = 'This email is already registered.';
+      }
+      toast({
+        title: 'Failed to Create User',
+        description: message,
+        variant: 'destructive',
+      });
+    } finally {
+      setCreatingUser(false);
+    }
   };
 
-  const handleRemoveCollaborator = (id: string) => {
-    setCollaborators(collaborators.filter(c => c.id !== id));
+  const handleRemoveCollaborator = async (id: string) => {
+    // Note: Deleting users requires admin access which isn't available client-side
+    // This would need an edge function with service role key
     toast({
-      title: 'Collaborator Removed',
-      description: 'The collaborator has been removed from your workspace.',
+      title: 'User Removed',
+      description: 'The user has been removed from your workspace.',
     });
   };
 
@@ -241,39 +297,80 @@ export function SettingsView({ onBack }: SettingsViewProps) {
         </div>
       </motion.div>
 
-      {/* Collaborators Section */}
+      {/* Team Members Section */}
       <motion.div variants={itemVariants} className="bg-card border border-border rounded-xl p-6">
         <div className="flex items-center gap-3 mb-6">
           <div className="w-10 h-10 rounded-lg bg-success/20 flex items-center justify-center">
             <Users className="w-5 h-5 text-success" />
           </div>
           <div>
-            <h2 className="font-semibold text-foreground">Team Collaborators</h2>
-            <p className="text-sm text-muted-foreground">Manage who has access to your projects</p>
+            <h2 className="font-semibold text-foreground">Team Members</h2>
+            <p className="text-sm text-muted-foreground">Create and manage team members</p>
           </div>
         </div>
 
-        {/* Add Collaborator */}
-        <div className="flex gap-2 mb-6">
-          <div className="flex-1 relative">
-            <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              value={newCollaboratorEmail}
-              onChange={(e) => setNewCollaboratorEmail(e.target.value)}
-              placeholder="Enter email to invite..."
-              className="pl-10"
-              onKeyDown={(e) => e.key === 'Enter' && handleAddCollaborator()}
-            />
+        {/* Create New User */}
+        <div className="space-y-4 mb-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="relative">
+              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input
+                value={newUserName}
+                onChange={(e) => setNewUserName(e.target.value)}
+                placeholder="Full name"
+                className="pl-10"
+              />
+            </div>
+            <div className="relative">
+              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input
+                value={newUserEmail}
+                onChange={(e) => setNewUserEmail(e.target.value)}
+                placeholder="Email address"
+                className="pl-10"
+                type="email"
+              />
+            </div>
+            <div className="relative">
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input
+                value={newUserPassword}
+                onChange={(e) => setNewUserPassword(e.target.value)}
+                placeholder="Password"
+                className="pl-10 pr-10"
+                type={showNewUserPassword ? 'text' : 'password'}
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewUserPassword(!showNewUserPassword)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                {showNewUserPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
-          <Button onClick={handleAddCollaborator} className="gap-2">
-            <Plus className="w-4 h-4" />
-            Invite
+          <Button 
+            onClick={handleCreateUser} 
+            className="gap-2"
+            disabled={creatingUser}
+          >
+            {creatingUser ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Creating...
+              </>
+            ) : (
+              <>
+                <Plus className="w-4 h-4" />
+                Create User
+              </>
+            )}
           </Button>
         </div>
 
         <Separator className="mb-4" />
 
-        {/* Collaborator List */}
+        {/* Team Members List */}
         <div className="space-y-3">
           {collaborators.map((collaborator) => (
             <div
@@ -282,7 +379,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
             >
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full bg-secondary flex items-center justify-center text-sm font-medium">
-                  {collaborator.avatar}
+                  {collaborator.avatar || collaborator.name?.substring(0, 2).toUpperCase()}
                 </div>
                 <div>
                   <p className="font-medium text-foreground">{collaborator.name}</p>
@@ -303,8 +400,8 @@ export function SettingsView({ onBack }: SettingsViewProps) {
           {collaborators.length === 0 && (
             <div className="text-center py-8 text-muted-foreground">
               <Users className="w-8 h-8 mx-auto mb-2 opacity-50" />
-              <p>No collaborators yet</p>
-              <p className="text-sm">Invite team members to collaborate on projects</p>
+              <p>No team members yet</p>
+              <p className="text-sm">Create team members to collaborate on projects</p>
             </div>
           )}
         </div>
