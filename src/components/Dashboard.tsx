@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
 import { useApp } from '@/context/AppContext';
 import { getTaskProgress, getDeadlineStatus } from '@/lib/dateUtils';
-import { CheckCircle2, Circle, Clock, AlertTriangle, TrendingUp, Users, Target, Zap } from 'lucide-react';
+import { CheckCircle2, Clock, AlertTriangle, TrendingUp, Users, Target, Zap } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export function Dashboard() {

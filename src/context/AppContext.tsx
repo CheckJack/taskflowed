@@ -1,6 +1,62 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
-import { Project, Milestone, Task, Notification, User } from '@/lib/types';
-import { mockProjects, mockMilestones, mockTasks, mockNotifications, mockUsers, currentUser } from '@/lib/mockData';
+import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback } from 'react';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
+
+export type TaskStatus = 'todo' | 'in-progress' | 'done';
+export type TaskPriority = 'low' | 'medium' | 'high';
+export type NotificationType = 'task-assigned' | 'status-update' | 'deadline-approaching' | 'deadline-passed';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  avatar: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface Milestone {
+  id: string;
+  title: string;
+  description: string;
+  projectId: string;
+  deadline: Date;
+  createdAt: Date;
+  order: number;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  assigneeId: string | null;
+  milestoneId: string;
+  projectId: string;
+  deadline: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface Notification {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  userId: string;
+  taskId?: string;
+  read: boolean;
+  createdAt: Date;
+}
 
 interface AppContextType {
   projects: Project[];
@@ -8,123 +64,450 @@ interface AppContextType {
   tasks: Task[];
   notifications: Notification[];
   users: User[];
-  currentUser: User;
+  currentUser: User | null;
   selectedProjectId: string | null;
+  searchQuery: string;
+  loading: boolean;
   setSelectedProjectId: (id: string | null) => void;
-  addProject: (project: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>) => void;
-  addTask: (task: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>) => void;
-  updateTask: (taskId: string, updates: Partial<Task>) => void;
-  deleteTask: (taskId: string) => void;
-  addMilestone: (milestone: Omit<Milestone, 'id' | 'createdAt'>) => void;
-  addNotification: (notification: Omit<Notification, 'id' | 'createdAt'>) => void;
-  markNotificationRead: (notificationId: string) => void;
-  markAllNotificationsRead: () => void;
+  setSearchQuery: (query: string) => void;
+  addProject: (project: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  deleteProject: (projectId: string) => Promise<void>;
+  addTask: (task: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  updateTask: (taskId: string, updates: Partial<Task>) => Promise<void>;
+  deleteTask: (taskId: string) => Promise<void>;
+  addMilestone: (milestone: Omit<Milestone, 'id' | 'createdAt'>) => Promise<void>;
+  deleteMilestone: (milestoneId: string) => Promise<void>;
+  addNotification: (notification: Omit<Notification, 'id' | 'createdAt'>) => Promise<void>;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
   unreadNotificationCount: number;
+  filteredTasks: Task[];
+  filteredMilestones: Milestone[];
+  refreshData: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [projects, setProjects] = useState<Project[]>(mockProjects);
-  const [milestones, setMilestones] = useState<Milestone[]>(mockMilestones);
-  const [tasks, setTasks] = useState<Task[]>(mockTasks);
-  const [notifications, setNotifications] = useState<Notification[]>(mockNotifications);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>('p1');
+  const { user, profile } = useAuth();
+  const { toast } = useToast();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [milestones, setMilestones] = useState<Milestone[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [loading, setLoading] = useState(true);
 
-  const addProject = (projectData: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>) => {
-    const newProject: Project = {
-      ...projectData,
-      id: `p${Date.now()}`,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+  const currentUser: User | null = profile ? {
+    id: profile.id,
+    name: profile.name,
+    email: profile.email,
+    avatar: profile.avatar || profile.name.substring(0, 2).toUpperCase()
+  } : null;
+
+  const fetchData = useCallback(async () => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      // Fetch all data in parallel
+      const [projectsRes, milestonesRes, tasksRes, notificationsRes, profilesRes] = await Promise.all([
+        supabase.from('projects').select('*').order('created_at', { ascending: false }),
+        supabase.from('milestones').select('*').order('order', { ascending: true }),
+        supabase.from('tasks').select('*').order('created_at', { ascending: false }),
+        supabase.from('notifications').select('*').order('created_at', { ascending: false }),
+        supabase.from('profiles').select('*')
+      ]);
+
+      if (projectsRes.data) {
+        setProjects(projectsRes.data.map(p => ({
+          id: p.id,
+          name: p.name,
+          description: p.description || '',
+          color: p.color,
+          createdAt: new Date(p.created_at),
+          updatedAt: new Date(p.updated_at)
+        })));
+        
+        if (projectsRes.data.length > 0 && !selectedProjectId) {
+          setSelectedProjectId(projectsRes.data[0].id);
+        }
+      }
+
+      if (milestonesRes.data) {
+        setMilestones(milestonesRes.data.map(m => ({
+          id: m.id,
+          title: m.title,
+          description: m.description || '',
+          projectId: m.project_id,
+          deadline: new Date(m.deadline),
+          createdAt: new Date(m.created_at),
+          order: m.order
+        })));
+      }
+
+      if (tasksRes.data) {
+        setTasks(tasksRes.data.map(t => ({
+          id: t.id,
+          title: t.title,
+          description: t.description || '',
+          status: t.status as TaskStatus,
+          priority: t.priority as TaskPriority,
+          assigneeId: t.assignee_id,
+          milestoneId: t.milestone_id,
+          projectId: t.project_id,
+          deadline: new Date(t.deadline),
+          createdAt: new Date(t.created_at),
+          updatedAt: new Date(t.updated_at)
+        })));
+      }
+
+      if (notificationsRes.data) {
+        setNotifications(notificationsRes.data.map(n => ({
+          id: n.id,
+          type: n.type as NotificationType,
+          title: n.title,
+          message: n.message,
+          userId: n.user_id,
+          taskId: n.task_id || undefined,
+          read: n.read,
+          createdAt: new Date(n.created_at)
+        })));
+      }
+
+      if (profilesRes.data) {
+        setUsers(profilesRes.data.map(p => ({
+          id: p.id,
+          name: p.name,
+          email: p.email,
+          avatar: p.avatar || p.name.substring(0, 2).toUpperCase()
+        })));
+      }
+    } catch (error) {
+      console.error('Error fetching data:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [user, selectedProjectId]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  // Subscribe to realtime notifications
+  useEffect(() => {
+    if (!user) return;
+
+    const channel = supabase
+      .channel('notifications-changes')
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${user.id}`
+        },
+        (payload) => {
+          const n = payload.new as any;
+          const newNotification: Notification = {
+            id: n.id,
+            type: n.type as NotificationType,
+            title: n.title,
+            message: n.message,
+            userId: n.user_id,
+            taskId: n.task_id || undefined,
+            read: n.read,
+            createdAt: new Date(n.created_at)
+          };
+          setNotifications(prev => [newNotification, ...prev]);
+          
+          toast({
+            title: newNotification.title,
+            description: newNotification.message,
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
     };
-    setProjects(prev => [...prev, newProject]);
+  }, [user, toast]);
+
+  const addProject = async (projectData: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>) => {
+    if (!user) return;
+
+    const { data, error } = await supabase
+      .from('projects')
+      .insert({
+        name: projectData.name,
+        description: projectData.description,
+        color: projectData.color,
+        user_id: user.id
+      })
+      .select()
+      .single();
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to create project' });
+      return;
+    }
+
+    const newProject: Project = {
+      id: data.id,
+      name: data.name,
+      description: data.description || '',
+      color: data.color,
+      createdAt: new Date(data.created_at),
+      updatedAt: new Date(data.updated_at)
+    };
+
+    setProjects(prev => [newProject, ...prev]);
     setSelectedProjectId(newProject.id);
+    toast({ title: 'Success', description: 'Project created successfully' });
   };
 
-  const addTask = (taskData: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>) => {
+  const deleteProject = async (projectId: string) => {
+    const { error } = await supabase
+      .from('projects')
+      .delete()
+      .eq('id', projectId);
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete project' });
+      return;
+    }
+
+    setProjects(prev => prev.filter(p => p.id !== projectId));
+    if (selectedProjectId === projectId) {
+      const remaining = projects.filter(p => p.id !== projectId);
+      setSelectedProjectId(remaining.length > 0 ? remaining[0].id : null);
+    }
+    toast({ title: 'Success', description: 'Project deleted successfully' });
+  };
+
+  const addTask = async (taskData: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>) => {
+    if (!user) return;
+
+    const { data, error } = await supabase
+      .from('tasks')
+      .insert({
+        title: taskData.title,
+        description: taskData.description,
+        status: taskData.status,
+        priority: taskData.priority,
+        assignee_id: taskData.assigneeId,
+        milestone_id: taskData.milestoneId,
+        project_id: taskData.projectId,
+        deadline: taskData.deadline.toISOString(),
+        user_id: user.id
+      })
+      .select()
+      .single();
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to create task' });
+      return;
+    }
+
     const newTask: Task = {
-      ...taskData,
-      id: `t${Date.now()}`,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      id: data.id,
+      title: data.title,
+      description: data.description || '',
+      status: data.status as TaskStatus,
+      priority: data.priority as TaskPriority,
+      assigneeId: data.assignee_id,
+      milestoneId: data.milestone_id,
+      projectId: data.project_id,
+      deadline: new Date(data.deadline),
+      createdAt: new Date(data.created_at),
+      updatedAt: new Date(data.updated_at)
     };
-    setTasks(prev => [...prev, newTask]);
+
+    setTasks(prev => [newTask, ...prev]);
 
     // Create notification for assignee
-    if (taskData.assigneeId && taskData.assigneeId !== currentUser.id) {
-      const assignee = mockUsers.find(u => u.id === taskData.assigneeId);
-      if (assignee) {
-        addNotification({
-          type: 'task-assigned',
-          title: 'New task assigned',
-          message: `You have been assigned to "${taskData.title}"`,
-          userId: taskData.assigneeId,
-          taskId: newTask.id,
-          read: false,
-        });
-      }
+    if (taskData.assigneeId && taskData.assigneeId !== user.id) {
+      await addNotification({
+        type: 'task-assigned',
+        title: 'New task assigned',
+        message: `You have been assigned to "${taskData.title}"`,
+        userId: taskData.assigneeId,
+        taskId: newTask.id,
+        read: false,
+      });
+    }
+
+    toast({ title: 'Success', description: 'Task created successfully' });
+  };
+
+  const updateTask = async (taskId: string, updates: Partial<Task>) => {
+    const task = tasks.find(t => t.id === taskId);
+    if (!task) return;
+
+    const dbUpdates: any = {};
+    if (updates.title !== undefined) dbUpdates.title = updates.title;
+    if (updates.description !== undefined) dbUpdates.description = updates.description;
+    if (updates.status !== undefined) dbUpdates.status = updates.status;
+    if (updates.priority !== undefined) dbUpdates.priority = updates.priority;
+    if (updates.assigneeId !== undefined) dbUpdates.assignee_id = updates.assigneeId;
+    if (updates.deadline !== undefined) dbUpdates.deadline = updates.deadline.toISOString();
+
+    const { error } = await supabase
+      .from('tasks')
+      .update(dbUpdates)
+      .eq('id', taskId);
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to update task' });
+      return;
+    }
+
+    setTasks(prev =>
+      prev.map(t => t.id === taskId ? { ...t, ...updates, updatedAt: new Date() } : t)
+    );
+
+    // Create notification for status updates
+    if (updates.status && updates.status !== task.status && task.assigneeId && user) {
+      await addNotification({
+        type: 'status-update',
+        title: 'Task status updated',
+        message: `"${task.title}" was marked as ${updates.status}`,
+        userId: task.assigneeId,
+        taskId: task.id,
+        read: false,
+      });
     }
   };
 
-  const updateTask = (taskId: string, updates: Partial<Task>) => {
-    setTasks(prev =>
-      prev.map(task => {
-        if (task.id === taskId) {
-          const updatedTask = { ...task, ...updates, updatedAt: new Date() };
-          
-          // Create notification for status updates
-          if (updates.status && updates.status !== task.status && task.assigneeId) {
-            addNotification({
-              type: 'status-update',
-              title: 'Task status updated',
-              message: `"${task.title}" was marked as ${updates.status}`,
-              userId: task.assigneeId,
-              taskId: task.id,
-              read: false,
-            });
-          }
-          
-          return updatedTask;
-        }
-        return task;
-      })
-    );
-  };
+  const deleteTask = async (taskId: string) => {
+    const { error } = await supabase
+      .from('tasks')
+      .delete()
+      .eq('id', taskId);
 
-  const deleteTask = (taskId: string) => {
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete task' });
+      return;
+    }
+
     setTasks(prev => prev.filter(task => task.id !== taskId));
+    toast({ title: 'Success', description: 'Task deleted successfully' });
   };
 
-  const addMilestone = (milestoneData: Omit<Milestone, 'id' | 'createdAt'>) => {
+  const addMilestone = async (milestoneData: Omit<Milestone, 'id' | 'createdAt'>) => {
+    if (!user) return;
+
+    const { data, error } = await supabase
+      .from('milestones')
+      .insert({
+        title: milestoneData.title,
+        description: milestoneData.description,
+        project_id: milestoneData.projectId,
+        deadline: milestoneData.deadline.toISOString(),
+        order: milestoneData.order,
+        user_id: user.id
+      })
+      .select()
+      .single();
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to create milestone' });
+      return;
+    }
+
     const newMilestone: Milestone = {
-      ...milestoneData,
-      id: `m${Date.now()}`,
-      createdAt: new Date(),
+      id: data.id,
+      title: data.title,
+      description: data.description || '',
+      projectId: data.project_id,
+      deadline: new Date(data.deadline),
+      createdAt: new Date(data.created_at),
+      order: data.order
     };
+
     setMilestones(prev => [...prev, newMilestone]);
+    toast({ title: 'Success', description: 'Milestone created successfully' });
   };
 
-  const addNotification = (notificationData: Omit<Notification, 'id' | 'createdAt'>) => {
-    const newNotification: Notification = {
-      ...notificationData,
-      id: `n${Date.now()}`,
-      createdAt: new Date(),
-    };
-    setNotifications(prev => [newNotification, ...prev]);
+  const deleteMilestone = async (milestoneId: string) => {
+    const { error } = await supabase
+      .from('milestones')
+      .delete()
+      .eq('id', milestoneId);
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete milestone' });
+      return;
+    }
+
+    setMilestones(prev => prev.filter(m => m.id !== milestoneId));
+    toast({ title: 'Success', description: 'Milestone deleted successfully' });
   };
 
-  const markNotificationRead = (notificationId: string) => {
-    setNotifications(prev =>
-      prev.map(n => (n.id === notificationId ? { ...n, read: true } : n))
-    );
+  const addNotification = async (notificationData: Omit<Notification, 'id' | 'createdAt'>) => {
+    const { error } = await supabase
+      .from('notifications')
+      .insert({
+        type: notificationData.type,
+        title: notificationData.title,
+        message: notificationData.message,
+        user_id: notificationData.userId,
+        task_id: notificationData.taskId,
+        read: notificationData.read
+      });
+
+    if (error) {
+      console.error('Failed to create notification:', error);
+    }
   };
 
-  const markAllNotificationsRead = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+  const markNotificationRead = async (notificationId: string) => {
+    const { error } = await supabase
+      .from('notifications')
+      .update({ read: true })
+      .eq('id', notificationId);
+
+    if (!error) {
+      setNotifications(prev =>
+        prev.map(n => (n.id === notificationId ? { ...n, read: true } : n))
+      );
+    }
   };
 
-  const unreadNotificationCount = notifications.filter(n => !n.read && n.userId === currentUser.id).length;
+  const markAllNotificationsRead = async () => {
+    if (!user) return;
+
+    const { error } = await supabase
+      .from('notifications')
+      .update({ read: true })
+      .eq('user_id', user.id)
+      .eq('read', false);
+
+    if (!error) {
+      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    }
+  };
+
+  const unreadNotificationCount = notifications.filter(n => !n.read && n.userId === user?.id).length;
+
+  // Filtered data based on search query
+  const filteredTasks = tasks.filter(task => 
+    searchQuery === '' || 
+    task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    task.description.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const filteredMilestones = milestones.filter(milestone =>
+    searchQuery === '' ||
+    milestone.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    milestone.description.toLowerCase().includes(searchQuery.toLowerCase())
+  );
 
   return (
     <AppContext.Provider
@@ -133,19 +516,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
         milestones,
         tasks,
         notifications,
-        users: mockUsers,
+        users,
         currentUser,
         selectedProjectId,
+        searchQuery,
+        loading,
         setSelectedProjectId,
+        setSearchQuery,
         addProject,
+        deleteProject,
         addTask,
         updateTask,
         deleteTask,
         addMilestone,
+        deleteMilestone,
         addNotification,
         markNotificationRead,
         markAllNotificationsRead,
         unreadNotificationCount,
+        filteredTasks,
+        filteredMilestones,
+        refreshData: fetchData,
       }}
     >
       {children}

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useApp } from '@/context/AppContext';
-import { Milestone, Task } from '@/lib/types';
+import { useApp, Milestone, Task } from '@/context/AppContext';
 import { getMilestoneProgress, formatDeadline, getDeadlineStatus } from '@/lib/dateUtils';
 import { TaskCard } from './TaskCard';
 import { CreateTaskDialog } from './CreateTaskDialog';
@@ -12,9 +11,20 @@ import {
   ChevronRight, 
   Plus, 
   Calendar,
-  Target
+  Target,
+  Trash2
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface MilestoneCardProps {
   milestone: Milestone;
@@ -24,7 +34,8 @@ interface MilestoneCardProps {
 export function MilestoneCard({ milestone, tasks }: MilestoneCardProps) {
   const [isExpanded, setIsExpanded] = useState(true);
   const [showCreateTask, setShowCreateTask] = useState(false);
-  const { users } = useApp();
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const { users, deleteMilestone } = useApp();
 
   const progress = getMilestoneProgress(tasks);
   const deadlineStatus = getDeadlineStatus(milestone.deadline, progress === 100 ? 'done' : 'todo');
@@ -102,6 +113,19 @@ export function MilestoneCard({ milestone, tasks }: MilestoneCardProps) {
               <Plus className="w-4 h-4" />
               <span className="hidden md:inline">Add Task</span>
             </Button>
+            
+            {/* Delete Milestone Button */}
+            <Button 
+              variant="ghost" 
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowDeleteDialog(true);
+              }}
+              className="text-destructive hover:text-destructive hover:bg-destructive/10"
+            >
+              <Trash2 className="w-4 h-4" />
+            </Button>
           </div>
         </div>
 
@@ -157,6 +181,26 @@ export function MilestoneCard({ milestone, tasks }: MilestoneCardProps) {
         milestoneId={milestone.id}
         projectId={milestone.projectId}
       />
+
+      <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Milestone</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete "{milestone.title}"? All tasks in this milestone will also be deleted. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction 
+              onClick={() => deleteMilestone(milestone.id)} 
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </motion.div>
   );
 }
