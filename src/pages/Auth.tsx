@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { FolderKanban, Mail, Lock, User, Loader2 } from 'lucide-react';
+import { FolderKanban, Mail, Lock, Loader2 } from 'lucide-react';
 import { z } from 'zod';
 
 const authSchema = z.object({
@@ -16,12 +16,10 @@ const authSchema = z.object({
 });
 
 export default function Auth() {
-  const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
-  const { signUp, signIn } = useAuth();
+  const { signIn } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -30,11 +28,7 @@ export default function Auth() {
     setLoading(true);
 
     try {
-      const validationData = isSignUp 
-        ? { email, password, name } 
-        : { email, password };
-      
-      const result = authSchema.safeParse(validationData);
+      const result = authSchema.safeParse({ email, password });
       
       if (!result.success) {
         toast({
@@ -46,40 +40,19 @@ export default function Auth() {
         return;
       }
 
-      if (isSignUp) {
-        const { error } = await signUp(email, password, name);
-        if (error) {
-          let message = error.message;
-          if (message.includes('already registered')) {
-            message = 'This email is already registered. Please sign in instead.';
-          }
-          toast({
-            variant: 'destructive',
-            title: 'Sign Up Failed',
-            description: message,
-          });
-        } else {
-          toast({
-            title: 'Account Created!',
-            description: 'You are now signed in.',
-          });
-          navigate('/');
+      const { error } = await signIn(email, password);
+      if (error) {
+        let message = error.message;
+        if (message.includes('Invalid login')) {
+          message = 'Invalid email or password. Please try again.';
         }
+        toast({
+          variant: 'destructive',
+          title: 'Sign In Failed',
+          description: message,
+        });
       } else {
-        const { error } = await signIn(email, password);
-        if (error) {
-          let message = error.message;
-          if (message.includes('Invalid login')) {
-            message = 'Invalid email or password. Please try again.';
-          }
-          toast({
-            variant: 'destructive',
-            title: 'Sign In Failed',
-            description: message,
-          });
-        } else {
-          navigate('/');
-        }
+        navigate('/');
       }
     } catch (err: any) {
       toast({
@@ -105,32 +78,12 @@ export default function Auth() {
             <FolderKanban className="w-8 h-8 text-primary-foreground" />
           </div>
           <h1 className="text-2xl font-bold text-foreground">TaskFlow</h1>
-          <p className="text-muted-foreground mt-1">
-            {isSignUp ? 'Create your account' : 'Welcome back'}
-          </p>
+          <p className="text-muted-foreground mt-1">Welcome back</p>
         </div>
 
         {/* Form */}
         <div className="bg-card border border-border rounded-xl p-6">
           <form onSubmit={handleSubmit} className="space-y-4">
-            {isSignUp && (
-              <div className="space-y-2">
-                <Label htmlFor="name">Full Name</Label>
-                <div className="relative">
-                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <Input
-                    id="name"
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Enter your name"
-                    className="pl-10"
-                    required={isSignUp}
-                  />
-                </div>
-              </div>
-            )}
-
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <div className="relative">
@@ -156,7 +109,7 @@ export default function Auth() {
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={isSignUp ? 'Create a password' : 'Enter your password'}
+                  placeholder="Enter your password"
                   className="pl-10"
                   required
                 />
@@ -167,26 +120,13 @@ export default function Auth() {
               {loading ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  {isSignUp ? 'Creating account...' : 'Signing in...'}
+                  Signing in...
                 </>
               ) : (
-                isSignUp ? 'Create Account' : 'Sign In'
+                'Sign In'
               )}
             </Button>
           </form>
-
-          <div className="mt-6 text-center">
-            <p className="text-sm text-muted-foreground">
-              {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
-              <button
-                type="button"
-                onClick={() => setIsSignUp(!isSignUp)}
-                className="text-primary hover:underline font-medium"
-              >
-                {isSignUp ? 'Sign in' : 'Sign up'}
-              </button>
-            </p>
-          </div>
         </div>
       </motion.div>
     </div>
