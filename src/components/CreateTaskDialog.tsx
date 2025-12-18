@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { useApp } from '@/context/AppContext';
-import { TaskStatus, TaskPriority } from '@/lib/types';
+import { useApp, TaskStatus, TaskPriority } from '@/context/AppContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';

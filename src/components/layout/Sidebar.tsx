@@ -1,10 +1,21 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
-import { LayoutDashboard, FolderKanban, Bell, Settings, Plus, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, FolderKanban, Bell, Settings, Plus, ChevronRight, Trash2, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CreateProjectDialog } from '@/components/CreateProjectDialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface SidebarProps {
   onNavigate: (view: 'dashboard' | 'project' | 'settings') => void;
@@ -13,12 +24,21 @@ interface SidebarProps {
 }
 
 export function Sidebar({ onNavigate, onOpenNotifications, currentView }: SidebarProps) {
-  const { projects, selectedProjectId, setSelectedProjectId, unreadNotificationCount } = useApp();
+  const { projects, selectedProjectId, setSelectedProjectId, unreadNotificationCount, deleteProject } = useApp();
+  const { signOut } = useAuth();
   const [showCreateProject, setShowCreateProject] = useState(false);
+  const [projectToDelete, setProjectToDelete] = useState<string | null>(null);
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   ];
+
+  const handleDeleteProject = async () => {
+    if (projectToDelete) {
+      await deleteProject(projectToDelete);
+      setProjectToDelete(null);
+    }
+  };
 
   return (
     <>
@@ -72,26 +92,39 @@ export function Sidebar({ onNavigate, onOpenNotifications, currentView }: Sideba
             </div>
             <div className="space-y-1">
               {projects.map((project) => (
-                <button
+                <div
                   key={project.id}
-                  onClick={() => {
-                    setSelectedProjectId(project.id);
-                    onNavigate('project');
-                  }}
                   className={cn(
-                    'w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-all group',
+                    'flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-all group',
                     selectedProjectId === project.id && currentView === 'project'
                       ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                       : 'text-sidebar-foreground hover:bg-sidebar-accent/50'
                   )}
                 >
-                  <div
-                    className="w-3 h-3 rounded-sm shrink-0"
-                    style={{ backgroundColor: project.color }}
-                  />
-                  <span className="flex-1 text-left truncate">{project.name}</span>
+                  <button
+                    onClick={() => {
+                      setSelectedProjectId(project.id);
+                      onNavigate('project');
+                    }}
+                    className="flex items-center gap-3 flex-1 min-w-0"
+                  >
+                    <div
+                      className="w-3 h-3 rounded-sm shrink-0"
+                      style={{ backgroundColor: project.color }}
+                    />
+                    <span className="flex-1 text-left truncate">{project.name}</span>
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setProjectToDelete(project.id);
+                    }}
+                    className="opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:bg-destructive/20 rounded"
+                  >
+                    <Trash2 className="w-3 h-3 text-destructive" />
+                  </button>
                   <ChevronRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </button>
+                </div>
               ))}
             </div>
           </div>
@@ -123,6 +156,13 @@ export function Sidebar({ onNavigate, onOpenNotifications, currentView }: Sideba
             <Settings className="w-4 h-4" />
             Settings
           </button>
+          <button 
+            onClick={signOut}
+            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-sidebar-foreground hover:bg-destructive/20 hover:text-destructive transition-all"
+          >
+            <LogOut className="w-4 h-4" />
+            Sign Out
+          </button>
         </div>
       </motion.aside>
 
@@ -130,6 +170,23 @@ export function Sidebar({ onNavigate, onOpenNotifications, currentView }: Sideba
         open={showCreateProject} 
         onOpenChange={setShowCreateProject} 
       />
+
+      <AlertDialog open={!!projectToDelete} onOpenChange={() => setProjectToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Project</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this project? This will also delete all milestones and tasks within it. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteProject} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

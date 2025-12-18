@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { useApp } from '@/context/AppContext';
-import { Task, TaskStatus, TaskPriority, User } from '@/lib/types';
+import { useApp, Task, TaskStatus, TaskPriority, User } from '@/context/AppContext';
 import { getDeadlineStatus, formatDeadline } from '@/lib/dateUtils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

@@ -4,7 +4,9 @@ import { Search, Command } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export function Header() {
-  const { currentUser } = useApp();
+  const { currentUser, searchQuery, setSearchQuery } = useApp();
+
+  if (!currentUser) return null;
 
   return (
     <motion.header
@@ -19,6 +21,8 @@ export function Header() {
           <input
             type="text"
             placeholder="Search tasks, milestones..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
             className={cn(
               'w-full h-10 pl-10 pr-12 rounded-lg bg-secondary border border-transparent',
               'text-sm text-foreground placeholder:text-muted-foreground',
