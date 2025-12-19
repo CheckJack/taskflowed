@@ -72,6 +72,7 @@ interface AppContextType {
   setSearchQuery: (query: string) => void;
   addProject: (project: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   deleteProject: (projectId: string) => Promise<void>;
+  reorderProjects: (sourceIndex: number, destIndex: number) => Promise<void>;
   addTask: (task: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   updateTask: (taskId: string, updates: Partial<Task>) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
@@ -289,6 +290,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSelectedProjectId(remaining.length > 0 ? remaining[0].id : null);
     }
     toast({ title: 'Success', description: 'Project deleted successfully' });
+  };
+
+  const reorderProjects = async (sourceIndex: number, destIndex: number) => {
+    const reordered = Array.from(projects);
+    const [removed] = reordered.splice(sourceIndex, 1);
+    reordered.splice(destIndex, 0, removed);
+    
+    // Update local state immediately for responsiveness
+    setProjects(reordered);
+    
+    // Update order in database
+    const updates = reordered.map((project, index) => ({
+      id: project.id,
+      order: index
+    }));
+    
+    for (const update of updates) {
+      await supabase
+        .from('projects')
+        .update({ order: update.order })
+        .eq('id', update.id);
+    }
   };
 
   const addTask = async (taskData: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>) => {
@@ -525,6 +548,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSearchQuery,
         addProject,
         deleteProject,
+        reorderProjects,
         addTask,
         updateTask,
         deleteTask,

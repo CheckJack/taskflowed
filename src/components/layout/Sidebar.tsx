@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
+import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
-import { LayoutDashboard, FolderKanban, Bell, Settings, Plus, ChevronRight, Trash2, LogOut } from 'lucide-react';
+import { LayoutDashboard, FolderKanban, Bell, Settings, Plus, ChevronRight, Trash2, LogOut, GripVertical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CreateProjectDialog } from '@/components/CreateProjectDialog';
 import {
@@ -24,7 +25,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({ onNavigate, onOpenNotifications, currentView }: SidebarProps) {
-  const { projects, selectedProjectId, setSelectedProjectId, unreadNotificationCount, deleteProject } = useApp();
+  const { projects, selectedProjectId, setSelectedProjectId, unreadNotificationCount, deleteProject, reorderProjects } = useApp();
   const { signOut } = useAuth();
   const [showCreateProject, setShowCreateProject] = useState(false);
   const [projectToDelete, setProjectToDelete] = useState<string | null>(null);
@@ -38,6 +39,17 @@ export function Sidebar({ onNavigate, onOpenNotifications, currentView }: Sideba
       await deleteProject(projectToDelete);
       setProjectToDelete(null);
     }
+  };
+
+  const handleDragEnd = (result: DropResult) => {
+    if (!result.destination) return;
+    
+    const sourceIndex = result.source.index;
+    const destIndex = result.destination.index;
+    
+    if (sourceIndex === destIndex) return;
+    
+    reorderProjects(sourceIndex, destIndex);
   };
 
   return (
@@ -90,43 +102,67 @@ export function Sidebar({ onNavigate, onOpenNotifications, currentView }: Sideba
                 <Plus className="w-3 h-3" />
               </Button>
             </div>
-            <div className="space-y-1">
-              {projects.map((project) => (
-                <div
-                  key={project.id}
-                  className={cn(
-                    'flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-all group',
-                    selectedProjectId === project.id && currentView === 'project'
-                      ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                      : 'text-sidebar-foreground hover:bg-sidebar-accent/50'
-                  )}
-                >
-                  <button
-                    onClick={() => {
-                      setSelectedProjectId(project.id);
-                      onNavigate('project');
-                    }}
-                    className="flex items-center gap-3 flex-1 min-w-0"
+            
+            <DragDropContext onDragEnd={handleDragEnd}>
+              <Droppable droppableId="projects">
+                {(provided) => (
+                  <div
+                    {...provided.droppableProps}
+                    ref={provided.innerRef}
+                    className="space-y-1"
                   >
-                    <div
-                      className="w-3 h-3 rounded-sm shrink-0"
-                      style={{ backgroundColor: project.color }}
-                    />
-                    <span className="flex-1 text-left truncate">{project.name}</span>
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setProjectToDelete(project.id);
-                    }}
-                    className="opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:bg-destructive/20 rounded"
-                  >
-                    <Trash2 className="w-3 h-3 text-destructive" />
-                  </button>
-                  <ChevronRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </div>
-              ))}
-            </div>
+                    {projects.map((project, index) => (
+                      <Draggable key={project.id} draggableId={project.id} index={index}>
+                        {(provided, snapshot) => (
+                          <div
+                            ref={provided.innerRef}
+                            {...provided.draggableProps}
+                            className={cn(
+                              'flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-all group',
+                              selectedProjectId === project.id && currentView === 'project'
+                                ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                                : 'text-sidebar-foreground hover:bg-sidebar-accent/50',
+                              snapshot.isDragging && 'bg-sidebar-accent shadow-lg'
+                            )}
+                          >
+                            <div
+                              {...provided.dragHandleProps}
+                              className="opacity-0 group-hover:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
+                            >
+                              <GripVertical className="w-3 h-3 text-muted-foreground" />
+                            </div>
+                            <button
+                              onClick={() => {
+                                setSelectedProjectId(project.id);
+                                onNavigate('project');
+                              }}
+                              className="flex items-center gap-3 flex-1 min-w-0"
+                            >
+                              <div
+                                className="w-3 h-3 rounded-sm shrink-0"
+                                style={{ backgroundColor: project.color }}
+                              />
+                              <span className="flex-1 text-left truncate">{project.name}</span>
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setProjectToDelete(project.id);
+                              }}
+                              className="opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:bg-destructive/20 rounded"
+                            >
+                              <Trash2 className="w-3 h-3 text-destructive" />
+                            </button>
+                            <ChevronRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          </div>
+                        )}
+                      </Draggable>
+                    ))}
+                    {provided.placeholder}
+                  </div>
+                )}
+              </Droppable>
+            </DragDropContext>
           </div>
         </nav>
 
