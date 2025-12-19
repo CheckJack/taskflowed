@@ -29,8 +29,8 @@ export function SettingsView({ onBack }: SettingsViewProps) {
   const { currentUser, users, refreshData } = useApp();
   const { toast } = useToast();
   
-  const [profileName, setProfileName] = useState(currentUser.name);
-  const [profileEmail, setProfileEmail] = useState(currentUser.email);
+  const [profileName, setProfileName] = useState(currentUser?.name || '');
+  const [profileEmail, setProfileEmail] = useState(currentUser?.email || '');
   
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -43,7 +43,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
   const [showNewUserPassword, setShowNewUserPassword] = useState(false);
   const [creatingUser, setCreatingUser] = useState(false);
   
-  const collaborators = users.filter(u => u.id !== currentUser.id);
+  const collaborators = users.filter(u => u.id !== currentUser?.id);
 
   const handleSaveProfile = () => {
     toast({
@@ -110,17 +110,21 @@ export function SettingsView({ onBack }: SettingsViewProps) {
     setCreatingUser(true);
     
     try {
-      const { data, error } = await supabase.auth.signUp({
-        email: newUserEmail,
-        password: newUserPassword,
-        options: {
-          emailRedirectTo: `${window.location.origin}/`,
-          data: { name: newUserName }
+      // Use edge function to create user without replacing current session
+      const { data, error } = await supabase.functions.invoke('create-user', {
+        body: {
+          email: newUserEmail,
+          password: newUserPassword,
+          name: newUserName
         }
       });
 
       if (error) {
         throw error;
+      }
+
+      if (data?.error) {
+        throw new Error(data.error);
       }
 
       toast({
@@ -138,7 +142,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
       }
     } catch (error: any) {
       let message = error.message;
-      if (message.includes('already registered')) {
+      if (message.includes('already registered') || message.includes('already exists')) {
         message = 'This email is already registered.';
       }
       toast({
@@ -172,6 +176,8 @@ export function SettingsView({ onBack }: SettingsViewProps) {
     hidden: { opacity: 0, y: 20 },
     show: { opacity: 1, y: 0 },
   };
+
+  if (!currentUser) return null;
 
   return (
     <motion.div
