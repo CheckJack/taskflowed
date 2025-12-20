@@ -15,7 +15,8 @@ import {
   ArrowUp,
   ArrowRight,
   ArrowDown,
-  MessageSquare
+  MessageSquare,
+  Timer
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -26,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { TaskNotesDialog } from '@/components/TaskNotesDialog';
+import { TimeTrackingDialog } from '@/components/TimeTrackingDialog';
 
 interface TaskCardProps {
   task: Task;
@@ -57,6 +59,7 @@ function getUserColor(userId: string): string {
 export function TaskCard({ task, assignee }: TaskCardProps) {
   const { updateTask, deleteTask } = useApp();
   const [notesOpen, setNotesOpen] = useState(false);
+  const [timeTrackingOpen, setTimeTrackingOpen] = useState(false);
   const deadlineStatus = getDeadlineStatus(task.deadline, task.status);
 
   const statusConfig = {
@@ -162,6 +165,15 @@ export function TaskCard({ task, assignee }: TaskCardProps) {
                   <MessageSquare className="w-3 h-3" />
                   <span>Notes</span>
                 </button>
+
+                {/* Time tracking button */}
+                <button
+                  onClick={() => setTimeTrackingOpen(true)}
+                  className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <Timer className="w-3 h-3" />
+                  <span>Time</span>
+                </button>
               </div>
             </div>
           </div>
@@ -203,6 +215,12 @@ export function TaskCard({ task, assignee }: TaskCardProps) {
         task={task} 
         open={notesOpen} 
         onOpenChange={setNotesOpen} 
+      />
+
+      <TimeTrackingDialog
+        task={task}
+        open={timeTrackingOpen}
+        onOpenChange={setTimeTrackingOpen}
       />
     </>
   );

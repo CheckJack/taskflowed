@@ -264,10 +264,12 @@ export type Database = {
       }
       tasks: {
         Row: {
+          actual_hours: number | null
           assignee_id: string | null
           created_at: string
           deadline: string
           description: string | null
+          estimated_hours: number | null
           id: string
           milestone_id: string
           priority: string
@@ -278,10 +280,12 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          actual_hours?: number | null
           assignee_id?: string | null
           created_at?: string
           deadline: string
           description?: string | null
+          estimated_hours?: number | null
           id?: string
           milestone_id: string
           priority?: string
@@ -292,10 +296,12 @@ export type Database = {
           user_id: string
         }
         Update: {
+          actual_hours?: number | null
           assignee_id?: string | null
           created_at?: string
           deadline?: string
           description?: string | null
+          estimated_hours?: number | null
           id?: string
           milestone_id?: string
           priority?: string
@@ -325,6 +331,44 @@ export type Database = {
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      time_logs: {
+        Row: {
+          created_at: string
+          description: string | null
+          hours: number
+          id: string
+          logged_at: string
+          task_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          hours: number
+          id?: string
+          logged_at?: string
+          task_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          hours?: number
+          id?: string
+          logged_at?: string
+          task_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "time_logs_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
             referencedColumns: ["id"]
           },
         ]
