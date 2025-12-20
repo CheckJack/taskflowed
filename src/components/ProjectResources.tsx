@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
+import { FilePreview } from '@/components/FilePreview';
 import { 
   ArrowLeft, 
   Upload, 
@@ -17,7 +18,8 @@ import {
   FileAudio,
   FileText,
   Loader2,
-  FolderOpen
+  FolderOpen,
+  Eye
 } from 'lucide-react';
 
 interface ProjectResource {
@@ -43,6 +45,7 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
   const [resources, setResources] = useState<ProjectResource[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [previewResource, setPreviewResource] = useState<ProjectResource | null>(null);
 
   const project = projects.find(p => p.id === projectId);
 
@@ -313,6 +316,13 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
                       <Button
                         variant="outline"
                         size="sm"
+                        onClick={() => setPreviewResource(resource)}
+                      >
+                        <Eye className="w-4 h-4" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         className="flex-1"
                         onClick={() => handleDownload(resource)}
                       >
@@ -337,6 +347,15 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
           })}
         </motion.div>
       )}
+
+      {/* File Preview Dialog */}
+      <FilePreview
+        open={!!previewResource}
+        onOpenChange={(open) => !open && setPreviewResource(null)}
+        fileName={previewResource?.file_name || ''}
+        filePath={previewResource?.file_path || ''}
+        fileType={previewResource?.file_type || ''}
+      />
     </motion.div>
   );
 }
