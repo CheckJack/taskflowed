@@ -6,6 +6,7 @@ import { Dashboard } from '@/components/Dashboard';
 import { ProjectView } from '@/components/ProjectView';
 import { SettingsView } from '@/components/SettingsView';
 import { NotificationPanel } from '@/components/NotificationPanel';
+import { TeamChat } from '@/components/TeamChat';
 
 const Index = () => {
   const [currentView, setCurrentView] = useState<'dashboard' | 'project' | 'settings'>('dashboard');
@@ -35,6 +36,7 @@ const Index = () => {
           isOpen={notificationsOpen} 
           onClose={() => setNotificationsOpen(false)} 
         />
+        <TeamChat />
       </div>
     </AppProvider>
   );
