@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useToast } from '@/hooks/use-toast';
 import { 
@@ -52,7 +52,7 @@ export function TeamChat() {
   const [mentionSearch, setMentionSearch] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const lastReadMessageIdRef = useRef<string | null>(null);
   const hasScrolledToLastReadRef = useRef(false);
 
@@ -300,7 +300,7 @@ export function TeamChat() {
     }
   };
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const value = e.target.value;
     setNewMessage(value);
     
@@ -613,14 +613,16 @@ export function TeamChat() {
                 >
                   <AtSign className="w-4 h-4" />
                 </Button>
-                <Input
+                <Textarea
                   ref={inputRef}
                   value={newMessage}
                   onChange={handleInputChange}
-                  placeholder="Type a message... Use @ to mention"
-                  className="flex-1"
+                  placeholder="Type a message... Shift+Enter to send"
+                  className="flex-1 min-h-[40px] max-h-[120px] resize-none"
+                  rows={1}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey && !showMentionPopover) {
+                    if (e.key === 'Enter' && e.shiftKey && !showMentionPopover) {
+                      e.preventDefault();
                       handleSend();
                     }
                     if (e.key === 'Escape') {
