@@ -5,19 +5,21 @@ import { MilestoneCard } from '@/components/MilestoneCard';
 import { CreateMilestoneDialog } from '@/components/CreateMilestoneDialog';
 import { ProjectResources } from '@/components/ProjectResources';
 import { CredentialsDialog } from '@/components/CredentialsDialog';
+import { BudgetDialog } from '@/components/BudgetDialog';
 import { TaskFilters, TaskFiltersState } from '@/components/TaskFilters';
 import { ViewToggle, ViewMode } from '@/components/ViewToggle';
 import { KanbanBoard } from '@/components/KanbanBoard';
 import { CalendarView } from '@/components/CalendarView';
 import { TaskCard } from '@/components/TaskCard';
 import { Button } from '@/components/ui/button';
-import { Plus, FolderKanban, FolderOpen, Key } from 'lucide-react';
+import { Plus, FolderKanban, FolderOpen, Key, DollarSign } from 'lucide-react';
 
 export function ProjectView() {
   const { selectedProjectId, projects, milestones, tasks, filteredTasks, users } = useApp();
   const [showCreateMilestone, setShowCreateMilestone] = useState(false);
   const [showResources, setShowResources] = useState(false);
   const [showCredentials, setShowCredentials] = useState(false);
+  const [showBudget, setShowBudget] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [filters, setFilters] = useState<TaskFiltersState>({
     status: 'all',
@@ -114,7 +116,7 @@ export function ProjectView() {
             </div>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           <Button variant="outline" onClick={() => setShowResources(true)}>
             <FolderOpen className="w-4 h-4 mr-2" />
             Resources
@@ -122,6 +124,10 @@ export function ProjectView() {
           <Button variant="outline" onClick={() => setShowCredentials(true)}>
             <Key className="w-4 h-4 mr-2" />
             Credentials
+          </Button>
+          <Button variant="outline" onClick={() => setShowBudget(true)}>
+            <DollarSign className="w-4 h-4 mr-2" />
+            Budget
           </Button>
           <Button onClick={() => setShowCreateMilestone(true)}>
             <Plus className="w-4 h-4 mr-2" />
@@ -199,6 +205,12 @@ export function ProjectView() {
       <CredentialsDialog
         open={showCredentials}
         onOpenChange={setShowCredentials}
+        projectId={project.id}
+      />
+
+      <BudgetDialog
+        open={showBudget}
+        onOpenChange={setShowBudget}
         projectId={project.id}
       />
     </motion.div>
