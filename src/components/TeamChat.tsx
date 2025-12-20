@@ -111,6 +111,16 @@ export function TeamChat() {
 
     if (unreadMessages.length === 0) return;
 
+    // Update local state immediately to clear notification badge
+    setMessages(prev => prev.map(msg => {
+      if (msg.user_id !== user.id && !msg.read_by?.includes(user.id)) {
+        return { ...msg, read_by: [...(msg.read_by || []), user.id] };
+      }
+      return msg;
+    }));
+    setUnreadCount(0);
+
+    // Persist to database
     const updates = unreadMessages.map(msg => {
       const newReadBy = [...(msg.read_by || []), user.id];
       return supabase
@@ -120,7 +130,6 @@ export function TeamChat() {
     });
 
     await Promise.all(updates);
-    setUnreadCount(0);
   }, [user, isOpen, messages]);
 
   useEffect(() => {
