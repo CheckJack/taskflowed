@@ -105,6 +105,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
 
+  // Activity logging helper
+  const logActivity = useCallback(async (
+    action: string,
+    entityType: string,
+    entityId?: string | null,
+    entityName?: string | null,
+    details?: Record<string, any>
+  ) => {
+    if (!user) return;
+    
+    try {
+      await supabase.from('activity_logs').insert({
+        user_id: user.id,
+        action,
+        entity_type: entityType,
+        entity_id: entityId || null,
+        entity_name: entityName || null,
+        details: details || null
+      });
+    } catch (error) {
+      console.error('Failed to log activity:', error);
+    }
+  }, [user]);
+
   const currentUser: User | null = profile ? {
     id: profile.id,
     name: profile.name,
@@ -277,6 +301,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     setProjects(prev => [newProject, ...prev]);
     setSelectedProjectId(newProject.id);
+    await logActivity('created', 'project', newProject.id, newProject.name);
     toast({ title: 'Success', description: 'Project created successfully' });
   };
 
@@ -291,11 +316,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const project = projects.find(p => p.id === projectId);
     setProjects(prev => prev.filter(p => p.id !== projectId));
     if (selectedProjectId === projectId) {
       const remaining = projects.filter(p => p.id !== projectId);
       setSelectedProjectId(remaining.length > 0 ? remaining[0].id : null);
     }
+    await logActivity('deleted', 'project', projectId, project?.name);
     toast({ title: 'Success', description: 'Project deleted successfully' });
   };
 
@@ -378,6 +405,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
     }
 
+    await logActivity('created', 'task', newTask.id, newTask.title);
     toast({ title: 'Success', description: 'Task created successfully' });
   };
 
@@ -418,6 +446,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         read: false,
       });
     }
+
+    // Log activity for status changes
+    if (updates.status && updates.status !== task.status) {
+      const action = updates.status === 'done' ? 'completed' : 'updated';
+      await logActivity(action, 'task', taskId, task.title, { status: updates.status });
+    }
   };
 
   const deleteTask = async (taskId: string) => {
@@ -431,7 +465,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    setTasks(prev => prev.filter(task => task.id !== taskId));
+    const task = tasks.find(t => t.id === taskId);
+    setTasks(prev => prev.filter(t => t.id !== taskId));
+    await logActivity('deleted', 'task', taskId, task?.title);
     toast({ title: 'Success', description: 'Task deleted successfully' });
   };
 
@@ -505,6 +541,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
 
     setMilestones(prev => [...prev, newMilestone]);
+    await logActivity('created', 'milestone', newMilestone.id, newMilestone.title);
     toast({ title: 'Success', description: 'Milestone created successfully' });
   };
 
@@ -519,7 +556,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const milestone = milestones.find(m => m.id === milestoneId);
     setMilestones(prev => prev.filter(m => m.id !== milestoneId));
+    await logActivity('deleted', 'milestone', milestoneId, milestone?.title);
     toast({ title: 'Success', description: 'Milestone deleted successfully' });
   };
 

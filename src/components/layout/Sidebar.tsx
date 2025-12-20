@@ -4,7 +4,7 @@ import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
-import { LayoutDashboard, FolderKanban, Bell, Settings, Plus, ChevronRight, Trash2, LogOut, GripVertical, BarChart3 } from 'lucide-react';
+import { LayoutDashboard, FolderKanban, Bell, Settings, Plus, ChevronRight, Trash2, LogOut, GripVertical, BarChart3, Activity } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CreateProjectDialog } from '@/components/CreateProjectDialog';
 import {
@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 interface SidebarProps {
-  onNavigate: (view: 'dashboard' | 'project' | 'settings' | 'analytics') => void;
+  onNavigate: (view: 'dashboard' | 'project' | 'settings' | 'analytics' | 'logs') => void;
   onOpenNotifications: () => void;
   currentView: string;
   isMobile?: boolean;
@@ -34,6 +34,7 @@ export function Sidebar({ onNavigate, onOpenNotifications, currentView, isMobile
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+    { id: 'logs', label: 'Activity Logs', icon: Activity },
   ];
 
   const handleDeleteProject = async () => {
