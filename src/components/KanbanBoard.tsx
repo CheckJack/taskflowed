@@ -17,22 +17,32 @@ const columns: { id: TaskStatus; title: string; icon: typeof Circle }[] = [
 ];
 
 export function KanbanBoard({ tasks }: KanbanBoardProps) {
-  const { updateTask, users } = useApp();
+  const { updateTask, users, reorderTasks } = useApp();
 
   const handleDragEnd = async (result: DropResult) => {
     if (!result.destination) return;
 
     const taskId = result.draggableId;
+    const sourceStatus = result.source.droppableId as TaskStatus;
     const newStatus = result.destination.droppableId as TaskStatus;
+    const sourceIndex = result.source.index;
+    const destIndex = result.destination.index;
 
-    await updateTask(taskId, { status: newStatus });
+    // Get tasks in destination column (sorted by order)
+    const tasksInDestColumn = tasks
+      .filter((t) => t.status === newStatus)
+      .sort((a, b) => a.order - b.order);
+
+    await reorderTasks(taskId, newStatus, sourceIndex, destIndex, tasksInDestColumn);
   };
 
   return (
     <DragDropContext onDragEnd={handleDragEnd}>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 min-h-[500px]">
         {columns.map((column) => {
-          const columnTasks = tasks.filter((t) => t.status === column.id);
+          const columnTasks = tasks
+            .filter((t) => t.status === column.id)
+            .sort((a, b) => a.order - b.order);
           const Icon = column.icon;
 
           return (

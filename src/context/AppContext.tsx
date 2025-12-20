@@ -47,6 +47,7 @@ export interface Task {
   updatedAt: Date;
   estimatedHours: number | null;
   actualHours: number | null;
+  order: number;
 }
 
 export interface Notification {
@@ -75,9 +76,10 @@ interface AppContextType {
   addProject: (project: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   deleteProject: (projectId: string) => Promise<void>;
   reorderProjects: (sourceIndex: number, destIndex: number) => Promise<void>;
-  addTask: (task: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  addTask: (task: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'order'>) => Promise<void>;
   updateTask: (taskId: string, updates: Partial<Task>) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
+  reorderTasks: (taskId: string, newStatus: TaskStatus, sourceIndex: number, destIndex: number, tasksInColumn: Task[]) => Promise<void>;
   addMilestone: (milestone: Omit<Milestone, 'id' | 'createdAt'>) => Promise<void>;
   deleteMilestone: (milestoneId: string) => Promise<void>;
   addNotification: (notification: Omit<Notification, 'id' | 'createdAt'>) => Promise<void>;
@@ -121,7 +123,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const [projectsRes, milestonesRes, tasksRes, notificationsRes, profilesRes] = await Promise.all([
         supabase.from('projects').select('*').order('order', { ascending: true }),
         supabase.from('milestones').select('*').order('order', { ascending: true }),
-        supabase.from('tasks').select('*').order('created_at', { ascending: false }),
+        supabase.from('tasks').select('*').order('order', { ascending: true }),
         supabase.from('notifications').select('*').order('created_at', { ascending: false }),
         supabase.from('profiles').select('*')
       ]);
@@ -167,7 +169,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           createdAt: new Date(t.created_at),
           updatedAt: new Date(t.updated_at),
           estimatedHours: t.estimated_hours,
-          actualHours: t.actual_hours
+          actualHours: t.actual_hours,
+          order: t.order ?? 0
         })));
       }
 
@@ -357,7 +360,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createdAt: new Date(data.created_at),
       updatedAt: new Date(data.updated_at),
       estimatedHours: data.estimated_hours,
-      actualHours: data.actual_hours
+      actualHours: data.actual_hours,
+      order: data.order ?? 0
     };
 
     setTasks(prev => [newTask, ...prev]);
@@ -429,6 +433,44 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     setTasks(prev => prev.filter(task => task.id !== taskId));
     toast({ title: 'Success', description: 'Task deleted successfully' });
+  };
+
+  const reorderTasks = async (taskId: string, newStatus: TaskStatus, sourceIndex: number, destIndex: number, tasksInDestColumn: Task[]) => {
+    // Find the task being moved
+    const task = tasks.find(t => t.id === taskId);
+    if (!task) return;
+
+    // Create new ordered list for destination column
+    const reorderedColumn = tasksInDestColumn.filter(t => t.id !== taskId);
+    reorderedColumn.splice(destIndex, 0, { ...task, status: newStatus });
+
+    // Update order values
+    const updates = reorderedColumn.map((t, index) => ({
+      id: t.id,
+      order: index,
+      status: t.id === taskId ? newStatus : t.status
+    }));
+
+    // Update local state immediately
+    setTasks(prev => {
+      const otherTasks = prev.filter(t => t.status !== newStatus || t.id === taskId);
+      const updatedTasks = prev.map(t => {
+        const update = updates.find(u => u.id === t.id);
+        if (update) {
+          return { ...t, order: update.order, status: update.status as TaskStatus };
+        }
+        return t;
+      });
+      return updatedTasks;
+    });
+
+    // Persist to database
+    for (const update of updates) {
+      await supabase
+        .from('tasks')
+        .update({ order: update.order, status: update.status })
+        .eq('id', update.id);
+    }
   };
 
   const addMilestone = async (milestoneData: Omit<Milestone, 'id' | 'createdAt'>) => {
@@ -560,6 +602,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         addTask,
         updateTask,
         deleteTask,
+        reorderTasks,
         addMilestone,
         deleteMilestone,
         addNotification,
