@@ -3,12 +3,14 @@ import { motion } from 'framer-motion';
 import { useApp } from '@/context/AppContext';
 import { MilestoneCard } from '@/components/MilestoneCard';
 import { CreateMilestoneDialog } from '@/components/CreateMilestoneDialog';
+import { ProjectResources } from '@/components/ProjectResources';
 import { Button } from '@/components/ui/button';
-import { Plus, FolderKanban } from 'lucide-react';
+import { Plus, FolderKanban, FolderOpen } from 'lucide-react';
 
 export function ProjectView() {
   const { selectedProjectId, projects, milestones, tasks } = useApp();
   const [showCreateMilestone, setShowCreateMilestone] = useState(false);
+  const [showResources, setShowResources] = useState(false);
 
   const project = projects.find(p => p.id === selectedProjectId);
   const projectMilestones = milestones
@@ -24,6 +26,15 @@ export function ProjectView() {
           <p className="text-muted-foreground">Select a project from the sidebar to get started</p>
         </div>
       </div>
+    );
+  }
+
+  if (showResources) {
+    return (
+      <ProjectResources 
+        projectId={project.id} 
+        onBack={() => setShowResources(false)} 
+      />
     );
   }
 
@@ -63,10 +74,16 @@ export function ProjectView() {
             </div>
           </div>
         </div>
-        <Button onClick={() => setShowCreateMilestone(true)}>
-          <Plus className="w-4 h-4 mr-2" />
-          Add Milestone
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setShowResources(true)}>
+            <FolderOpen className="w-4 h-4 mr-2" />
+            Resources
+          </Button>
+          <Button onClick={() => setShowCreateMilestone(true)}>
+            <Plus className="w-4 h-4 mr-2" />
+            Add Milestone
+          </Button>
+        </div>
       </motion.div>
 
       {/* Milestones */}
