@@ -1,22 +1,22 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useToast } from '@/hooks/use-toast';
 import { 
   MessageCircle, 
   X, 
   Send, 
-  Image, 
   Paperclip,
   Check,
   CheckCheck,
   Loader2,
-  FileIcon
+  FileIcon,
+  ChevronDown,
+  AtSign
 } from 'lucide-react';
 import { format } from 'date-fns';
 
@@ -28,10 +28,6 @@ interface ChatMessage {
   media_type: string | null;
   created_at: string;
   read_by: string[];
-  profile?: {
-    name: string;
-    avatar: string | null;
-  };
 }
 
 interface Profile {
@@ -51,8 +47,14 @@ export function TeamChat() {
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [showNewMessagesButton, setShowNewMessagesButton] = useState(false);
+  const [showMentionPopover, setShowMentionPopover] = useState(false);
+  const [mentionSearch, setMentionSearch] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const lastReadMessageIdRef = useRef<string | null>(null);
+  const hasScrolledToLastReadRef = useRef(false);
 
   const fetchProfiles = useCallback(async () => {
     const { data } = await supabase.from('profiles').select('id, name, avatar');
@@ -74,11 +76,23 @@ export function TeamChat() {
       if (error) throw error;
       setMessages(data || []);
       
-      // Count unread
       if (user && data) {
-        const unread = data.filter(m => 
-          m.user_id !== user.id && !m.read_by?.includes(user.id)
-        ).length;
+        let lastReadId: string | null = null;
+        let unread = 0;
+        
+        for (const m of data) {
+          if (m.user_id !== user.id) {
+            if (m.read_by?.includes(user.id)) {
+              lastReadId = m.id;
+            } else {
+              unread++;
+            }
+          } else {
+            lastReadId = m.id;
+          }
+        }
+        
+        lastReadMessageIdRef.current = lastReadId;
         setUnreadCount(unread);
       }
     } catch (error) {
@@ -95,14 +109,17 @@ export function TeamChat() {
       m => m.user_id !== user.id && !m.read_by?.includes(user.id)
     );
 
-    for (const msg of unreadMessages) {
+    if (unreadMessages.length === 0) return;
+
+    const updates = unreadMessages.map(msg => {
       const newReadBy = [...(msg.read_by || []), user.id];
-      await supabase
+      return supabase
         .from('chat_messages')
         .update({ read_by: newReadBy })
         .eq('id', msg.id);
-    }
-    
+    });
+
+    await Promise.all(updates);
     setUnreadCount(0);
   }, [user, isOpen, messages]);
 
@@ -112,9 +129,15 @@ export function TeamChat() {
   }, [fetchProfiles, fetchMessages]);
 
   useEffect(() => {
+    if (isOpen && !loading && messages.length > 0 && !hasScrolledToLastReadRef.current) {
+      scrollToLastRead();
+      hasScrolledToLastReadRef.current = true;
+    }
+  }, [isOpen, loading, messages]);
+
+  useEffect(() => {
     if (isOpen) {
       markAsRead();
-      scrollToBottom();
     }
   }, [isOpen, markAsRead]);
 
@@ -138,8 +161,17 @@ export function TeamChat() {
             }
             
             if (isOpen) {
-              scrollToBottom();
-              // Mark as read if from someone else
+              if (scrollRef.current) {
+                const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
+                const isNearBottom = scrollHeight - scrollTop - clientHeight < 100;
+                
+                if (isNearBottom) {
+                  scrollToBottom();
+                } else if (newMsg.user_id !== user?.id) {
+                  setShowNewMessagesButton(true);
+                }
+              }
+              
               if (user && newMsg.user_id !== user.id) {
                 supabase
                   .from('chat_messages')
@@ -161,12 +193,44 @@ export function TeamChat() {
     };
   }, [isOpen, user]);
 
+  const scrollToLastRead = () => {
+    setTimeout(() => {
+      if (!scrollRef.current || !lastReadMessageIdRef.current) {
+        scrollToBottom();
+        return;
+      }
+      
+      const lastReadElement = document.getElementById(`msg-${lastReadMessageIdRef.current}`);
+      if (lastReadElement) {
+        lastReadElement.scrollIntoView({ behavior: 'auto', block: 'end' });
+        
+        const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
+        if (scrollHeight - scrollTop - clientHeight > 50) {
+          setShowNewMessagesButton(true);
+        }
+      } else {
+        scrollToBottom();
+      }
+    }, 100);
+  };
+
   const scrollToBottom = () => {
     setTimeout(() => {
       if (scrollRef.current) {
         scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        setShowNewMessagesButton(false);
       }
     }, 100);
+  };
+
+  const handleScroll = () => {
+    if (!scrollRef.current) return;
+    const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
+    const isNearBottom = scrollHeight - scrollTop - clientHeight < 50;
+    
+    if (isNearBottom) {
+      setShowNewMessagesButton(false);
+    }
   };
 
   const handleSend = async () => {
@@ -182,6 +246,7 @@ export function TeamChat() {
 
       if (error) throw error;
       setNewMessage('');
+      scrollToBottom();
     } catch (error) {
       console.error('Error sending message:', error);
       toast({
@@ -221,6 +286,7 @@ export function TeamChat() {
       });
 
       if (insertError) throw insertError;
+      scrollToBottom();
     } catch (error) {
       console.error('Error uploading file:', error);
       toast({
@@ -234,13 +300,70 @@ export function TeamChat() {
     }
   };
 
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value;
+    setNewMessage(value);
+    
+    const lastAtIndex = value.lastIndexOf('@');
+    if (lastAtIndex !== -1) {
+      const textAfterAt = value.slice(lastAtIndex + 1);
+      const hasSpaceAfter = textAfterAt.includes(' ');
+      
+      if (!hasSpaceAfter) {
+        setMentionSearch(textAfterAt.toLowerCase());
+        setShowMentionPopover(true);
+        return;
+      }
+    }
+    setShowMentionPopover(false);
+  };
+
+  const insertMention = (profile: Profile) => {
+    const lastAtIndex = newMessage.lastIndexOf('@');
+    if (lastAtIndex !== -1) {
+      const newText = newMessage.slice(0, lastAtIndex) + `@${profile.name} `;
+      setNewMessage(newText);
+    }
+    setShowMentionPopover(false);
+    inputRef.current?.focus();
+  };
+
+  const filteredProfiles = useMemo(() => {
+    return Object.values(profiles).filter(p => 
+      p.id !== user?.id && 
+      p.name.toLowerCase().includes(mentionSearch)
+    );
+  }, [profiles, mentionSearch, user?.id]);
+
   const getReadStatus = (msg: ChatMessage) => {
     if (msg.user_id !== user?.id) return null;
+    
     const otherReaders = (msg.read_by || []).filter(id => id !== user?.id);
-    if (otherReaders.length > 0) {
-      return <CheckCheck className="w-3 h-3 text-primary" />;
+    const otherProfiles = Object.values(profiles).filter(p => p.id !== user?.id);
+    
+    if (otherReaders.length === 0) {
+      return (
+        <div className="flex items-center gap-1" title="Sent">
+          <Check className="w-3 h-3 text-muted-foreground" />
+        </div>
+      );
     }
-    return <Check className="w-3 h-3 text-muted-foreground" />;
+    
+    const readByNames = otherReaders
+      .map(id => profiles[id]?.name)
+      .filter(Boolean)
+      .join(', ');
+    
+    const allRead = otherProfiles.length > 0 && otherReaders.length >= otherProfiles.length;
+    
+    return (
+      <div 
+        className="flex items-center gap-1" 
+        title={`Read by: ${readByNames || 'Unknown'}`}
+      >
+        <CheckCheck className={`w-3 h-3 ${allRead ? 'text-primary' : 'text-muted-foreground'}`} />
+      </div>
+    );
   };
 
   const getUserColor = (userId: string) => {
@@ -255,14 +378,49 @@ export function TeamChat() {
     return colors[Math.abs(hash) % colors.length];
   };
 
+  const renderMessageContent = (content: string | null) => {
+    if (!content) return null;
+    
+    const mentionRegex = /@(\w+(?:\s+\w+)?)/g;
+    const parts = content.split(mentionRegex);
+    
+    return (
+      <p className="text-sm break-words">
+        {parts.map((part, index) => {
+          const isMention = index % 2 === 1;
+          if (isMention) {
+            const mentionedProfile = Object.values(profiles).find(
+              p => p.name.toLowerCase() === part.toLowerCase()
+            );
+            if (mentionedProfile) {
+              return (
+                <span 
+                  key={index} 
+                  className="bg-primary/20 text-primary font-medium px-1 rounded"
+                >
+                  @{part}
+                </span>
+              );
+            }
+          }
+          return <span key={index}>{part}</span>;
+        })}
+      </p>
+    );
+  };
+
+  const handleChatOpen = () => {
+    hasScrolledToLastReadRef.current = false;
+    setIsOpen(true);
+  };
+
   return (
     <>
-      {/* Floating Button */}
       <motion.button
         className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center hover:bg-primary/90 transition-colors"
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
-        onClick={() => setIsOpen(true)}
+        onClick={handleChatOpen}
       >
         <MessageCircle className="w-6 h-6" />
         {unreadCount > 0 && (
@@ -272,7 +430,6 @@ export function TeamChat() {
         )}
       </motion.button>
 
-      {/* Chat Panel */}
       <AnimatePresence>
         {isOpen && (
           <motion.div
@@ -281,7 +438,6 @@ export function TeamChat() {
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             className="fixed bottom-6 right-6 z-50 w-96 h-[500px] bg-card border border-border rounded-xl shadow-2xl flex flex-col overflow-hidden"
           >
-            {/* Header */}
             <div className="flex items-center justify-between p-4 border-b border-border bg-secondary/30">
               <div className="flex items-center gap-2">
                 <MessageCircle className="w-5 h-5 text-primary" />
@@ -292,8 +448,11 @@ export function TeamChat() {
               </Button>
             </div>
 
-            {/* Messages */}
-            <ScrollArea className="flex-1 p-4" ref={scrollRef}>
+            <div 
+              className="flex-1 overflow-y-auto p-4 relative" 
+              ref={scrollRef}
+              onScroll={handleScroll}
+            >
               {loading ? (
                 <div className="flex items-center justify-center h-full">
                   <Loader2 className="w-6 h-6 animate-spin text-primary" />
@@ -313,6 +472,7 @@ export function TeamChat() {
                     return (
                       <div
                         key={msg.id}
+                        id={`msg-${msg.id}`}
                         className={`flex gap-2 ${isOwn ? 'flex-row-reverse' : ''}`}
                       >
                         <Avatar className={`w-8 h-8 shrink-0 ${getUserColor(msg.user_id)}`}>
@@ -336,7 +496,7 @@ export function TeamChat() {
                                 : 'bg-secondary text-foreground'
                             }`}
                           >
-                            {msg.content && <p className="text-sm break-words">{msg.content}</p>}
+                            {renderMessageContent(msg.content)}
                             {msg.media_url && (
                               <div className="mt-2">
                                 {msg.media_type?.startsWith('image/') ? (
@@ -375,10 +535,52 @@ export function TeamChat() {
                   })}
                 </div>
               )}
-            </ScrollArea>
+            </div>
 
-            {/* Input */}
-            <div className="p-3 border-t border-border bg-secondary/20">
+            <AnimatePresence>
+              {showNewMessagesButton && (
+                <motion.button
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 10 }}
+                  onClick={scrollToBottom}
+                  className="absolute bottom-20 left-1/2 -translate-x-1/2 bg-primary text-primary-foreground px-3 py-1.5 rounded-full shadow-lg flex items-center gap-1 text-sm font-medium hover:bg-primary/90 transition-colors"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                  New messages
+                </motion.button>
+              )}
+            </AnimatePresence>
+
+            <div className="p-3 border-t border-border bg-secondary/20 relative">
+              <AnimatePresence>
+                {showMentionPopover && filteredProfiles.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 10 }}
+                    className="absolute bottom-full left-3 right-3 mb-2 bg-popover border border-border rounded-lg shadow-lg overflow-hidden"
+                  >
+                    <div className="p-1 max-h-32 overflow-y-auto">
+                      {filteredProfiles.map(profile => (
+                        <button
+                          key={profile.id}
+                          onClick={() => insertMention(profile)}
+                          className="w-full flex items-center gap-2 px-3 py-2 hover:bg-accent rounded-md text-left"
+                        >
+                          <Avatar className={`w-6 h-6 ${getUserColor(profile.id)}`}>
+                            <AvatarFallback className="text-xs text-white bg-transparent">
+                              {profile.name.slice(0, 2).toUpperCase()}
+                            </AvatarFallback>
+                          </Avatar>
+                          <span className="text-sm font-medium">{profile.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               <div className="flex items-center gap-2">
                 <input
                   type="file"
@@ -399,12 +601,32 @@ export function TeamChat() {
                     <Paperclip className="w-4 h-4" />
                   )}
                 </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    setNewMessage(prev => prev + '@');
+                    setShowMentionPopover(true);
+                    setMentionSearch('');
+                    inputRef.current?.focus();
+                  }}
+                >
+                  <AtSign className="w-4 h-4" />
+                </Button>
                 <Input
+                  ref={inputRef}
                   value={newMessage}
-                  onChange={(e) => setNewMessage(e.target.value)}
-                  placeholder="Type a message..."
+                  onChange={handleInputChange}
+                  placeholder="Type a message... Use @ to mention"
                   className="flex-1"
-                  onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleSend()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !showMentionPopover) {
+                      handleSend();
+                    }
+                    if (e.key === 'Escape') {
+                      setShowMentionPopover(false);
+                    }
+                  }}
                   disabled={sending}
                 />
                 <Button
