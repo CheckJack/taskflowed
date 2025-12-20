@@ -4,18 +4,20 @@ import { useApp, Task } from '@/context/AppContext';
 import { MilestoneCard } from '@/components/MilestoneCard';
 import { CreateMilestoneDialog } from '@/components/CreateMilestoneDialog';
 import { ProjectResources } from '@/components/ProjectResources';
+import { CredentialsDialog } from '@/components/CredentialsDialog';
 import { TaskFilters, TaskFiltersState } from '@/components/TaskFilters';
 import { ViewToggle, ViewMode } from '@/components/ViewToggle';
 import { KanbanBoard } from '@/components/KanbanBoard';
 import { CalendarView } from '@/components/CalendarView';
 import { TaskCard } from '@/components/TaskCard';
 import { Button } from '@/components/ui/button';
-import { Plus, FolderKanban, FolderOpen } from 'lucide-react';
+import { Plus, FolderKanban, FolderOpen, Key } from 'lucide-react';
 
 export function ProjectView() {
   const { selectedProjectId, projects, milestones, tasks, filteredTasks, users } = useApp();
   const [showCreateMilestone, setShowCreateMilestone] = useState(false);
   const [showResources, setShowResources] = useState(false);
+  const [showCredentials, setShowCredentials] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [filters, setFilters] = useState<TaskFiltersState>({
     status: 'all',
@@ -117,6 +119,10 @@ export function ProjectView() {
             <FolderOpen className="w-4 h-4 mr-2" />
             Resources
           </Button>
+          <Button variant="outline" onClick={() => setShowCredentials(true)}>
+            <Key className="w-4 h-4 mr-2" />
+            Credentials
+          </Button>
           <Button onClick={() => setShowCreateMilestone(true)}>
             <Plus className="w-4 h-4 mr-2" />
             Add Milestone
@@ -187,6 +193,12 @@ export function ProjectView() {
       <CreateMilestoneDialog
         open={showCreateMilestone}
         onOpenChange={setShowCreateMilestone}
+        projectId={project.id}
+      />
+
+      <CredentialsDialog
+        open={showCredentials}
+        onOpenChange={setShowCredentials}
         projectId={project.id}
       />
     </motion.div>
