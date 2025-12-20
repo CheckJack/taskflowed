@@ -470,6 +470,7 @@ export type Database = {
           estimated_hours: number | null
           id: string
           milestone_id: string
+          order: number
           priority: string
           project_id: string
           status: string
@@ -486,6 +487,7 @@ export type Database = {
           estimated_hours?: number | null
           id?: string
           milestone_id: string
+          order?: number
           priority?: string
           project_id: string
           status?: string
@@ -502,6 +504,7 @@ export type Database = {
           estimated_hours?: number | null
           id?: string
           milestone_id?: string
+          order?: number
           priority?: string
           project_id?: string
           status?: string
