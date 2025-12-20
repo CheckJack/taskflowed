@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { useApp, Milestone, Task } from '@/context/AppContext';
 import { getMilestoneProgress, formatDeadline, getDeadlineStatus } from '@/lib/dateUtils';
 import { TaskCard } from './TaskCard';
@@ -12,7 +13,8 @@ import {
   Plus, 
   Calendar,
   Target,
-  Trash2
+  Trash2,
+  GripVertical
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -35,7 +37,7 @@ export function MilestoneCard({ milestone, tasks }: MilestoneCardProps) {
   const [isExpanded, setIsExpanded] = useState(true);
   const [showCreateTask, setShowCreateTask] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const { users, deleteMilestone } = useApp();
+  const { users, deleteMilestone, reorderTasks } = useApp();
 
   const progress = getMilestoneProgress(tasks);
   const deadlineStatus = getDeadlineStatus(milestone.deadline, progress === 100 ? 'done' : 'todo');
@@ -43,6 +45,24 @@ export function MilestoneCard({ milestone, tasks }: MilestoneCardProps) {
   const todoTasks = tasks.filter(t => t.status === 'todo');
   const inProgressTasks = tasks.filter(t => t.status === 'in-progress');
   const doneTasks = tasks.filter(t => t.status === 'done');
+
+  // Sort tasks by order for display
+  const sortedTasks = [...tasks].sort((a, b) => a.order - b.order);
+
+  const handleDragEnd = async (result: DropResult) => {
+    if (!result.destination) return;
+
+    const sourceIndex = result.source.index;
+    const destIndex = result.destination.index;
+
+    if (sourceIndex === destIndex) return;
+
+    const taskId = result.draggableId;
+    const task = tasks.find(t => t.id === taskId);
+    if (!task) return;
+
+    await reorderTasks(taskId, task.status, sourceIndex, destIndex, sortedTasks);
+  };
 
   return (
     <motion.div
@@ -152,14 +172,49 @@ export function MilestoneCard({ milestone, tasks }: MilestoneCardProps) {
             transition={{ duration: 0.2 }}
             className="border-t border-border"
           >
-            <div className="p-4 space-y-2">
-              {tasks.map((task) => {
-                const assignee = users.find(u => u.id === task.assigneeId);
-                return (
-                  <TaskCard key={task.id} task={task} assignee={assignee} />
-                );
-              })}
-            </div>
+            <DragDropContext onDragEnd={handleDragEnd}>
+              <Droppable droppableId={`milestone-${milestone.id}`}>
+                {(provided, snapshot) => (
+                  <div 
+                    ref={provided.innerRef}
+                    {...provided.droppableProps}
+                    className={cn(
+                      "p-4 space-y-2 transition-colors",
+                      snapshot.isDraggingOver && "bg-primary/5"
+                    )}
+                  >
+                    {sortedTasks.map((task, index) => {
+                      const assignee = users.find(u => u.id === task.assigneeId);
+                      return (
+                        <Draggable key={task.id} draggableId={task.id} index={index}>
+                          {(provided, snapshot) => (
+                            <div
+                              ref={provided.innerRef}
+                              {...provided.draggableProps}
+                              className={cn(
+                                "flex items-center gap-2 group",
+                                snapshot.isDragging && "opacity-90"
+                              )}
+                            >
+                              <div
+                                {...provided.dragHandleProps}
+                                className="opacity-0 group-hover:opacity-100 transition-opacity cursor-grab active:cursor-grabbing p-1"
+                              >
+                                <GripVertical className="w-4 h-4 text-muted-foreground" />
+                              </div>
+                              <div className="flex-1">
+                                <TaskCard task={task} assignee={assignee} />
+                              </div>
+                            </div>
+                          )}
+                        </Draggable>
+                      );
+                    })}
+                    {provided.placeholder}
+                  </div>
+                )}
+              </Droppable>
+            </DragDropContext>
           </motion.div>
         )}
       </AnimatePresence>
