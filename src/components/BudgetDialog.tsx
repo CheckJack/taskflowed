@@ -201,18 +201,18 @@ export function BudgetDialog({ open, onOpenChange, projectId }: BudgetDialogProp
 
         {/* Summary Cards */}
         {budgets.length > 0 && (
-          <div className="grid grid-cols-3 gap-4 mb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
             <div className="bg-secondary/50 rounded-lg p-3">
               <p className="text-xs text-muted-foreground">Total Budget</p>
-              <p className="text-lg font-bold text-foreground">{formatCurrency(totalBudget, 'USD')}</p>
+              <p className="text-base sm:text-lg font-bold text-foreground">{formatCurrency(totalBudget, 'USD')}</p>
             </div>
             <div className="bg-secondary/50 rounded-lg p-3">
               <p className="text-xs text-muted-foreground">Total Spent</p>
-              <p className="text-lg font-bold text-destructive">{formatCurrency(totalSpent, 'USD')}</p>
+              <p className="text-base sm:text-lg font-bold text-destructive">{formatCurrency(totalSpent, 'USD')}</p>
             </div>
             <div className="bg-secondary/50 rounded-lg p-3">
               <p className="text-xs text-muted-foreground">Remaining</p>
-              <p className={`text-lg font-bold ${totalRemaining >= 0 ? 'text-green-500' : 'text-destructive'}`}>
+              <p className={`text-base sm:text-lg font-bold ${totalRemaining >= 0 ? 'text-green-500' : 'text-destructive'}`}>
                 {formatCurrency(totalRemaining, 'USD')}
               </p>
             </div>
@@ -239,12 +239,12 @@ export function BudgetDialog({ open, onOpenChange, projectId }: BudgetDialogProp
         )}
 
         {showAddForm && (
-          <form onSubmit={handleSubmit} className="space-y-4 p-4 bg-secondary/30 rounded-lg mb-4">
-            <h3 className="font-semibold">{editingBudget ? 'Edit Budget Item' : 'New Budget Item'}</h3>
+          <form onSubmit={handleSubmit} className="space-y-4 p-3 sm:p-4 bg-secondary/30 rounded-lg mb-4">
+            <h3 className="font-semibold text-sm sm:text-base">{editingBudget ? 'Edit Budget Item' : 'New Budget Item'}</h3>
             
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
               <div className="space-y-2">
-                <Label htmlFor="name">Name</Label>
+                <Label htmlFor="name" className="text-sm">Name</Label>
                 <Input
                   id="name"
                   value={name}
@@ -255,7 +255,7 @@ export function BudgetDialog({ open, onOpenChange, projectId }: BudgetDialogProp
               </div>
               
               <div className="space-y-2">
-                <Label htmlFor="category">Category</Label>
+                <Label htmlFor="category" className="text-sm">Category</Label>
                 <Select value={category} onValueChange={setCategory}>
                   <SelectTrigger>
                     <SelectValue />
@@ -269,9 +269,9 @@ export function BudgetDialog({ open, onOpenChange, projectId }: BudgetDialogProp
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
               <div className="space-y-2">
-                <Label htmlFor="currency">Currency</Label>
+                <Label htmlFor="currency" className="text-sm">Currency</Label>
                 <Select value={currency} onValueChange={setCurrency}>
                   <SelectTrigger>
                     <SelectValue />
@@ -285,7 +285,7 @@ export function BudgetDialog({ open, onOpenChange, projectId }: BudgetDialogProp
               </div>
               
               <div className="space-y-2">
-                <Label htmlFor="amount">Budget Amount</Label>
+                <Label htmlFor="amount" className="text-sm">Budget Amount</Label>
                 <Input
                   id="amount"
                   type="number"
@@ -299,7 +299,7 @@ export function BudgetDialog({ open, onOpenChange, projectId }: BudgetDialogProp
               </div>
               
               <div className="space-y-2">
-                <Label htmlFor="spent">Amount Spent</Label>
+                <Label htmlFor="spent" className="text-sm">Amount Spent</Label>
                 <Input
                   id="spent"
                   type="number"
@@ -313,7 +313,7 @@ export function BudgetDialog({ open, onOpenChange, projectId }: BudgetDialogProp
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="notes">Notes</Label>
+              <Label htmlFor="notes" className="text-sm">Notes</Label>
               <Textarea
                 id="notes"
                 value={notes}
@@ -323,11 +323,11 @@ export function BudgetDialog({ open, onOpenChange, projectId }: BudgetDialogProp
               />
             </div>
 
-            <div className="flex gap-2">
-              <Button type="submit" className="flex-1">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Button type="submit" className="flex-1 text-sm">
                 {editingBudget ? 'Update' : 'Add'} Budget Item
               </Button>
-              <Button type="button" variant="outline" onClick={resetForm}>
+              <Button type="button" variant="outline" onClick={resetForm} className="text-sm">
                 Cancel
               </Button>
             </div>
@@ -347,34 +347,34 @@ export function BudgetDialog({ open, onOpenChange, projectId }: BudgetDialogProp
               const isOverBudget = percentage > 100;
               
               return (
-                <div key={budget.id} className="bg-card border border-border rounded-lg p-4">
-                  <div className="flex items-start justify-between mb-2">
-                    <div>
-                      <h4 className="font-medium text-foreground">{budget.name}</h4>
+                <div key={budget.id} className="bg-card border border-border rounded-lg p-3 sm:p-4">
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div className="min-w-0 flex-1">
+                      <h4 className="font-medium text-foreground text-sm sm:text-base truncate">{budget.name}</h4>
                       <p className="text-xs text-muted-foreground capitalize">{budget.category}</p>
                     </div>
-                    <div className="flex gap-1">
+                    <div className="flex gap-1 shrink-0">
                       <Button
                         size="icon"
                         variant="ghost"
-                        className="h-8 w-8"
+                        className="h-7 w-7 sm:h-8 sm:w-8"
                         onClick={() => handleEdit(budget)}
                       >
-                        <Edit2 className="w-4 h-4" />
+                        <Edit2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       </Button>
                       <Button
                         size="icon"
                         variant="ghost"
-                        className="h-8 w-8 text-destructive hover:text-destructive"
+                        className="h-7 w-7 sm:h-8 sm:w-8 text-destructive hover:text-destructive"
                         onClick={() => handleDelete(budget.id)}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       </Button>
                     </div>
                   </div>
                   
-                  <div className="flex justify-between text-sm mb-2">
-                    <span className="text-muted-foreground">
+                  <div className="flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-0 text-xs sm:text-sm mb-2">
+                    <span className="text-muted-foreground truncate">
                       {formatCurrency(Number(budget.spent), budget.currency)} / {formatCurrency(Number(budget.amount), budget.currency)}
                     </span>
                     <span className={`flex items-center gap-1 ${isOverBudget ? 'text-destructive' : 'text-green-500'}`}>
@@ -384,7 +384,7 @@ export function BudgetDialog({ open, onOpenChange, projectId }: BudgetDialogProp
                   </div>
                   
                   <Progress 
-                    value={Math.min(percentage, 100)} 
+                    value={Math.min(percentage, 100)}
                     className={`h-2 ${isOverBudget ? '[&>div]:bg-destructive' : ''}`}
                   />
                   
