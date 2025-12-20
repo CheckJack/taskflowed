@@ -5,7 +5,7 @@ import { MilestoneCard } from '@/components/MilestoneCard';
 import { CreateMilestoneDialog } from '@/components/CreateMilestoneDialog';
 import { ProjectResources } from '@/components/ProjectResources';
 import { CredentialsDialog } from '@/components/CredentialsDialog';
-import { BudgetDialog } from '@/components/BudgetDialog';
+import { BudgetView } from '@/components/BudgetView';
 import { TaskFilters, TaskFiltersState } from '@/components/TaskFilters';
 import { ViewToggle, ViewMode } from '@/components/ViewToggle';
 import { KanbanBoard } from '@/components/KanbanBoard';
@@ -71,6 +71,15 @@ export function ProjectView() {
       <ProjectResources 
         projectId={project.id} 
         onBack={() => setShowResources(false)} 
+      />
+    );
+  }
+
+  if (showBudget) {
+    return (
+      <BudgetView 
+        projectId={project.id} 
+        onBack={() => setShowBudget(false)} 
       />
     );
   }
@@ -208,12 +217,6 @@ export function ProjectView() {
       <CredentialsDialog
         open={showCredentials}
         onOpenChange={setShowCredentials}
-        projectId={project.id}
-      />
-
-      <BudgetDialog
-        open={showBudget}
-        onOpenChange={setShowBudget}
         projectId={project.id}
       />
     </motion.div>
