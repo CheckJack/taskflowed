@@ -98,46 +98,49 @@ export function ProjectView() {
       variants={containerVariants}
       initial="hidden"
       animate="show"
-      className="p-6 space-y-6"
+      className="p-4 sm:p-6 space-y-4 sm:space-y-6"
     >
       {/* Project Header */}
-      <motion.div variants={itemVariants} className="flex items-start justify-between flex-wrap gap-4">
-        <div>
+      <motion.div variants={itemVariants} className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <div className="min-w-0">
           <div className="flex items-center gap-3">
             <div
-              className="w-10 h-10 rounded-lg flex items-center justify-center"
+              className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg flex items-center justify-center shrink-0"
               style={{ backgroundColor: project.color }}
             >
-              <FolderKanban className="w-5 h-5 text-primary-foreground" />
+              <FolderKanban className="w-4 h-4 sm:w-5 sm:h-5 text-primary-foreground" />
             </div>
-            <div>
-              <h1 className="text-2xl font-bold text-foreground">{project.name}</h1>
-              <p className="text-muted-foreground">{project.description}</p>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-bold text-foreground truncate">{project.name}</h1>
+              <p className="text-sm text-muted-foreground truncate">{project.description}</p>
             </div>
           </div>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <Button variant="outline" onClick={() => setShowResources(true)}>
-            <FolderOpen className="w-4 h-4 mr-2" />
-            Resources
+          <Button variant="outline" size="sm" className="text-xs sm:text-sm" onClick={() => setShowResources(true)}>
+            <FolderOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1.5 sm:mr-2" />
+            <span className="hidden xs:inline">Resources</span>
+            <span className="xs:hidden">Files</span>
           </Button>
-          <Button variant="outline" onClick={() => setShowCredentials(true)}>
-            <Key className="w-4 h-4 mr-2" />
-            Credentials
+          <Button variant="outline" size="sm" className="text-xs sm:text-sm" onClick={() => setShowCredentials(true)}>
+            <Key className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1.5 sm:mr-2" />
+            <span className="hidden sm:inline">Credentials</span>
+            <span className="sm:hidden">Keys</span>
           </Button>
-          <Button variant="outline" onClick={() => setShowBudget(true)}>
-            <DollarSign className="w-4 h-4 mr-2" />
+          <Button variant="outline" size="sm" className="text-xs sm:text-sm" onClick={() => setShowBudget(true)}>
+            <DollarSign className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1.5 sm:mr-2" />
             Budget
           </Button>
-          <Button onClick={() => setShowCreateMilestone(true)}>
-            <Plus className="w-4 h-4 mr-2" />
-            Add Milestone
+          <Button size="sm" className="text-xs sm:text-sm" onClick={() => setShowCreateMilestone(true)}>
+            <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-1.5 sm:mr-2" />
+            <span className="hidden xs:inline">Add Milestone</span>
+            <span className="xs:hidden">Add</span>
           </Button>
         </div>
       </motion.div>
 
       {/* Filters and View Toggle */}
-      <motion.div variants={itemVariants} className="flex items-center justify-between flex-wrap gap-4">
+      <motion.div variants={itemVariants} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <TaskFilters filters={filters} onFiltersChange={setFilters} />
         <ViewToggle view={viewMode} onViewChange={setViewMode} />
       </motion.div>

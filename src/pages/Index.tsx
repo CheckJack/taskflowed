@@ -8,25 +8,51 @@ import { SettingsView } from '@/components/SettingsView';
 import { AnalyticsView } from '@/components/AnalyticsView';
 import { NotificationPanel } from '@/components/NotificationPanel';
 import { TeamChat } from '@/components/TeamChat';
+import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import { Button } from '@/components/ui/button';
+import { Menu } from 'lucide-react';
 
 const Index = () => {
   const [currentView, setCurrentView] = useState<'dashboard' | 'project' | 'settings' | 'analytics'>('dashboard');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleNavigate = (view: 'dashboard' | 'project' | 'settings' | 'analytics') => {
     setCurrentView(view);
+    setMobileMenuOpen(false);
   };
 
   return (
     <AppProvider>
       <div className="flex h-screen bg-background overflow-hidden">
-        <Sidebar 
-          onNavigate={handleNavigate} 
-          onOpenNotifications={() => setNotificationsOpen(true)}
-          currentView={currentView} 
-        />
+        {/* Desktop Sidebar */}
+        <div className="hidden lg:block">
+          <Sidebar 
+            onNavigate={handleNavigate} 
+            onOpenNotifications={() => setNotificationsOpen(true)}
+            currentView={currentView} 
+          />
+        </div>
+
+        {/* Mobile Sidebar */}
+        <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+          <SheetContent side="left" className="p-0 w-72">
+            <Sidebar 
+              onNavigate={handleNavigate} 
+              onOpenNotifications={() => {
+                setNotificationsOpen(true);
+                setMobileMenuOpen(false);
+              }}
+              currentView={currentView}
+              isMobile
+            />
+          </SheetContent>
+        </Sheet>
+
         <div className="flex-1 flex flex-col overflow-hidden">
-          <Header />
+          <Header 
+            onMenuClick={() => setMobileMenuOpen(true)}
+          />
           <main className="flex-1 overflow-y-auto">
             {currentView === 'dashboard' && <Dashboard />}
             {currentView === 'project' && <ProjectView />}

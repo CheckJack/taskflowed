@@ -417,12 +417,12 @@ export function TeamChat() {
   return (
     <>
       <motion.button
-        className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center hover:bg-primary/90 transition-colors"
+        className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center hover:bg-primary/90 transition-colors"
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
         onClick={handleChatOpen}
       >
-        <MessageCircle className="w-6 h-6" />
+        <MessageCircle className="w-5 h-5 sm:w-6 sm:h-6" />
         {unreadCount > 0 && (
           <span className="absolute -top-1 -right-1 w-5 h-5 bg-destructive text-destructive-foreground text-xs rounded-full flex items-center justify-center">
             {unreadCount > 9 ? '9+' : unreadCount}
@@ -436,14 +436,14 @@ export function TeamChat() {
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            className="fixed bottom-6 right-6 z-50 w-96 h-[500px] bg-card border border-border rounded-xl shadow-2xl flex flex-col overflow-hidden"
+            className="fixed inset-4 sm:inset-auto sm:bottom-6 sm:right-6 z-50 sm:w-96 sm:h-[500px] bg-card border border-border rounded-xl shadow-2xl flex flex-col overflow-hidden"
           >
-            <div className="flex items-center justify-between p-4 border-b border-border bg-secondary/30">
+            <div className="flex items-center justify-between p-3 sm:p-4 border-b border-border bg-secondary/30">
               <div className="flex items-center gap-2">
-                <MessageCircle className="w-5 h-5 text-primary" />
-                <h3 className="font-semibold text-foreground">Team Chat</h3>
+                <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 text-primary" />
+                <h3 className="font-semibold text-sm sm:text-base text-foreground">Team Chat</h3>
               </div>
-              <Button variant="ghost" size="icon" onClick={() => setIsOpen(false)}>
+              <Button variant="ghost" size="icon" className="h-8 w-8 sm:h-9 sm:w-9" onClick={() => setIsOpen(false)}>
                 <X className="w-4 h-4" />
               </Button>
             </div>
@@ -552,14 +552,14 @@ export function TeamChat() {
               )}
             </AnimatePresence>
 
-            <div className="p-3 border-t border-border bg-secondary/20 relative">
+            <div className="p-2 sm:p-3 border-t border-border bg-secondary/20 relative">
               <AnimatePresence>
                 {showMentionPopover && filteredProfiles.length > 0 && (
                   <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 10 }}
-                    className="absolute bottom-full left-3 right-3 mb-2 bg-popover border border-border rounded-lg shadow-lg overflow-hidden"
+                    className="absolute bottom-full left-2 right-2 sm:left-3 sm:right-3 mb-2 bg-popover border border-border rounded-lg shadow-lg overflow-hidden"
                   >
                     <div className="p-1 max-h-32 overflow-y-auto">
                       {filteredProfiles.map(profile => (
@@ -581,7 +581,7 @@ export function TeamChat() {
                 )}
               </AnimatePresence>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1 sm:gap-2">
                 <input
                   type="file"
                   ref={fileInputRef}
@@ -592,6 +592,7 @@ export function TeamChat() {
                 <Button
                   variant="ghost"
                   size="icon"
+                  className="h-8 w-8 sm:h-9 sm:w-9 shrink-0"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploading}
                 >
@@ -604,6 +605,7 @@ export function TeamChat() {
                 <Button
                   variant="ghost"
                   size="icon"
+                  className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 hidden xs:flex"
                   onClick={() => {
                     setNewMessage(prev => prev + '@');
                     setShowMentionPopover(true);
@@ -617,8 +619,8 @@ export function TeamChat() {
                   ref={inputRef}
                   value={newMessage}
                   onChange={handleInputChange}
-                  placeholder="Type a message... Shift+Enter to send"
-                  className="flex-1 min-h-[40px] max-h-[120px] resize-none"
+                  placeholder="Type a message..."
+                  className="flex-1 min-h-[36px] sm:min-h-[40px] max-h-[100px] sm:max-h-[120px] resize-none text-sm"
                   rows={1}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && e.shiftKey && !showMentionPopover) {
@@ -633,6 +635,7 @@ export function TeamChat() {
                 />
                 <Button
                   size="icon"
+                  className="h-8 w-8 sm:h-9 sm:w-9 shrink-0"
                   onClick={handleSend}
                   disabled={!newMessage.trim() || sending}
                 >

@@ -1,11 +1,16 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useApp } from '@/context/AppContext';
-import { Search, Command, X } from 'lucide-react';
+import { Search, Command, X, Menu } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 
-export function Header() {
+interface HeaderProps {
+  onMenuClick?: () => void;
+}
+
+export function Header({ onMenuClick }: HeaderProps) {
   const { currentUser, searchQuery, setSearchQuery, filteredTasks, filteredMilestones, tasks, milestones } = useApp();
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [showResults, setShowResults] = useState(false);
@@ -60,8 +65,18 @@ export function Header() {
     <motion.header
       initial={{ y: -10, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      className="h-16 border-b border-border bg-background/80 backdrop-blur-xl flex items-center justify-between px-6 relative z-20"
+      className="h-14 sm:h-16 border-b border-border bg-background/80 backdrop-blur-xl flex items-center justify-between px-3 sm:px-6 relative z-20 gap-3"
     >
+      {/* Mobile Menu Button */}
+      <Button
+        variant="ghost"
+        size="icon"
+        className="lg:hidden shrink-0"
+        onClick={onMenuClick}
+      >
+        <Menu className="w-5 h-5" />
+      </Button>
+
       {/* Search */}
       <div className="flex-1 max-w-md" ref={containerRef}>
         <div className="relative group">
@@ -69,7 +84,7 @@ export function Header() {
           <input
             ref={inputRef}
             type="text"
-            placeholder="Search tasks, milestones..."
+            placeholder="Search..."
             value={searchQuery}
             onChange={handleInputChange}
             onFocus={() => {
@@ -78,13 +93,13 @@ export function Header() {
             }}
             onBlur={() => setIsSearchFocused(false)}
             className={cn(
-              'w-full h-10 pl-10 pr-20 rounded-lg bg-secondary border border-transparent',
+              'w-full h-9 sm:h-10 pl-9 sm:pl-10 pr-10 sm:pr-20 rounded-lg bg-secondary border border-transparent',
               'text-sm text-foreground placeholder:text-muted-foreground',
               'focus:outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/20',
               'transition-all'
             )}
           />
-          <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-2">
+          <div className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 flex items-center gap-2">
             {searchQuery && (
               <button
                 onClick={clearSearch}
@@ -93,7 +108,7 @@ export function Header() {
                 <X className="w-4 h-4 text-muted-foreground" />
               </button>
             )}
-            <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            <div className="hidden sm:flex items-center gap-1 text-xs text-muted-foreground">
               <Command className="w-3 h-3" />
               <span>K</span>
             </div>
@@ -109,11 +124,11 @@ export function Header() {
                 className="absolute top-full left-0 right-0 mt-2 bg-card border border-border rounded-lg shadow-xl overflow-hidden z-50"
               >
                 {!hasResults ? (
-                  <div className="p-4 text-center text-muted-foreground">
+                  <div className="p-4 text-center text-muted-foreground text-sm">
                     No results found for "{searchQuery}"
                   </div>
                 ) : (
-                  <div className="max-h-[400px] overflow-y-auto">
+                  <div className="max-h-[60vh] sm:max-h-[400px] overflow-y-auto">
                     <div className="px-3 py-2 text-xs text-muted-foreground border-b border-border">
                       {totalResults} result{totalResults !== 1 ? 's' : ''} found
                     </div>
@@ -190,10 +205,10 @@ export function Header() {
       </div>
 
       {/* Right Side */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 sm:gap-4 shrink-0">
         {/* User Avatar */}
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-[hsl(180_70%_45%)] flex items-center justify-center text-sm font-medium text-primary-foreground">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-primary to-[hsl(180_70%_45%)] flex items-center justify-center text-xs sm:text-sm font-medium text-primary-foreground">
             {currentUser.avatar}
           </div>
           <div className="hidden md:block">
