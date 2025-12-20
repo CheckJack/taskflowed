@@ -43,6 +43,7 @@ export function CreateTaskDialog({ open, onOpenChange, milestoneId, projectId }:
   const [assigneeId, setAssigneeId] = useState<string>('');
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [deadline, setDeadline] = useState<Date | undefined>(undefined);
+  const [estimatedHours, setEstimatedHours] = useState<string>('');
 
   const handleSubmit = () => {
     if (!title.trim() || !deadline) return;
@@ -56,6 +57,8 @@ export function CreateTaskDialog({ open, onOpenChange, milestoneId, projectId }:
       milestoneId,
       projectId,
       deadline,
+      estimatedHours: estimatedHours ? parseFloat(estimatedHours) : null,
+      actualHours: null,
     });
 
     // Reset form
@@ -64,6 +67,7 @@ export function CreateTaskDialog({ open, onOpenChange, milestoneId, projectId }:
     setAssigneeId('');
     setPriority('medium');
     setDeadline(undefined);
+    setEstimatedHours('');
     onOpenChange(false);
   };
 
@@ -136,30 +140,45 @@ export function CreateTaskDialog({ open, onOpenChange, milestoneId, projectId }:
             </div>
           </div>
 
-          <div className="space-y-2">
-            <Label>Deadline</Label>
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  className={cn(
-                    'w-full justify-start text-left font-normal',
-                    !deadline && 'text-muted-foreground'
-                  )}
-                >
-                  <CalendarIcon className="mr-2 h-4 w-4" />
-                  {deadline ? format(deadline, 'PPP') : 'Select deadline'}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0" align="start">
-                <Calendar
-                  mode="single"
-                  selected={deadline}
-                  onSelect={setDeadline}
-                  initialFocus
-                />
-              </PopoverContent>
-            </Popover>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Deadline</Label>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="outline"
+                    className={cn(
+                      'w-full justify-start text-left font-normal',
+                      !deadline && 'text-muted-foreground'
+                    )}
+                  >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {deadline ? format(deadline, 'PPP') : 'Select'}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar
+                    mode="single"
+                    selected={deadline}
+                    onSelect={setDeadline}
+                    initialFocus
+                  />
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="estimatedHours">Estimated Hours</Label>
+              <Input
+                id="estimatedHours"
+                type="number"
+                min="0"
+                step="0.5"
+                value={estimatedHours}
+                onChange={(e) => setEstimatedHours(e.target.value)}
+                placeholder="e.g. 4"
+              />
+            </div>
           </div>
         </div>
 

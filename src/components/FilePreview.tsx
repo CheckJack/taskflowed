@@ -163,12 +163,14 @@ export function FilePreview({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden">
-        <DialogHeader className="flex flex-row items-center justify-between">
-          <DialogTitle className="truncate pr-4">{fileName}</DialogTitle>
-          <Button variant="outline" size="sm" onClick={handleDownload}>
-            <Download className="w-4 h-4 mr-2" />
-            Download
-          </Button>
+        <DialogHeader>
+          <div className="flex items-center justify-between">
+            <DialogTitle className="truncate pr-4">{fileName}</DialogTitle>
+            <Button variant="outline" size="sm" onClick={handleDownload}>
+              <Download className="w-4 h-4 mr-2" />
+              Download
+            </Button>
+          </div>
         </DialogHeader>
         <div className="overflow-auto">{renderPreview()}</div>
       </DialogContent>

@@ -45,6 +45,8 @@ export interface Task {
   deadline: Date;
   createdAt: Date;
   updatedAt: Date;
+  estimatedHours: number | null;
+  actualHours: number | null;
 }
 
 export interface Notification {
@@ -163,7 +165,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           projectId: t.project_id,
           deadline: new Date(t.deadline),
           createdAt: new Date(t.created_at),
-          updatedAt: new Date(t.updated_at)
+          updatedAt: new Date(t.updated_at),
+          estimatedHours: t.estimated_hours,
+          actualHours: t.actual_hours
         })));
       }
 
@@ -328,7 +332,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         milestone_id: taskData.milestoneId,
         project_id: taskData.projectId,
         deadline: taskData.deadline.toISOString(),
-        user_id: user.id
+        user_id: user.id,
+        estimated_hours: taskData.estimatedHours,
+        actual_hours: taskData.actualHours
       })
       .select()
       .single();
@@ -349,7 +355,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       projectId: data.project_id,
       deadline: new Date(data.deadline),
       createdAt: new Date(data.created_at),
-      updatedAt: new Date(data.updated_at)
+      updatedAt: new Date(data.updated_at),
+      estimatedHours: data.estimated_hours,
+      actualHours: data.actual_hours
     };
 
     setTasks(prev => [newTask, ...prev]);
