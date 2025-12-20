@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { AppProvider } from '@/context/AppContext';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
@@ -16,11 +16,19 @@ const Index = () => {
   const [currentView, setCurrentView] = useState<'dashboard' | 'project' | 'settings' | 'analytics'>('dashboard');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
 
   const handleNavigate = (view: 'dashboard' | 'project' | 'settings' | 'analytics') => {
     setCurrentView(view);
     setMobileMenuOpen(false);
   };
+
+  // Scroll to top when view changes
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [currentView]);
 
   return (
     <AppProvider>
@@ -53,7 +61,7 @@ const Index = () => {
           <Header 
             onMenuClick={() => setMobileMenuOpen(true)}
           />
-          <main className="flex-1 overflow-y-auto">
+          <main ref={mainRef} className="flex-1 overflow-y-auto">
             {currentView === 'dashboard' && <Dashboard />}
             {currentView === 'project' && <ProjectView />}
             {currentView === 'settings' && <SettingsView onBack={() => setCurrentView('dashboard')} />}
