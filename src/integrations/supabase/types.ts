@@ -598,13 +598,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "tasks_assignee_id_fkey"
-            columns: ["assignee_id"]
-            isOneToOne: false
-            referencedRelation: "public_profiles"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "tasks_milestone_id_fkey"
             columns: ["milestone_id"]
             isOneToOne: false
@@ -660,26 +653,25 @@ export type Database = {
       }
     }
     Views: {
-      public_profiles: {
-        Row: {
-          avatar: string | null
-          id: string | null
-          name: string | null
-        }
-        Insert: {
-          avatar?: string | null
-          id?: string | null
-          name?: string | null
-        }
-        Update: {
-          avatar?: string | null
-          id?: string | null
-          name?: string | null
-        }
-        Relationships: []
-      }
+      [_ in never]: never
     }
     Functions: {
+      get_public_profile: {
+        Args: { _user_id: string }
+        Returns: {
+          avatar: string
+          id: string
+          name: string
+        }[]
+      }
+      get_team_member_profile: {
+        Args: { _user_id: string }
+        Returns: {
+          avatar: string
+          id: string
+          name: string
+        }[]
+      }
       has_credential_access: {
         Args: { _project_id: string; _user_id: string }
         Returns: boolean
