@@ -254,6 +254,15 @@ export function TeamChat() {
       });
 
       if (error) throw error;
+
+      // Log activity
+      await supabase.from('activity_logs').insert({
+        user_id: user.id,
+        action: 'sent',
+        entity_type: 'message',
+        entity_name: 'chat message'
+      });
+
       setNewMessage('');
       scrollToBottom();
     } catch (error) {
