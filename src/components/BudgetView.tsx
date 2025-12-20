@@ -226,7 +226,7 @@ export function BudgetView({ projectId, onBack }: BudgetViewProps) {
       {/* Main Budget Card */}
       <motion.div variants={itemVariants} className="bg-card border border-border rounded-xl p-6">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">Total Budget</h2>
+          <h2 className="text-lg font-semibold">Remaining Budget</h2>
           {!editingBudget ? (
             <Button variant="ghost" size="sm" onClick={() => setEditingBudget(true)}>
               <Edit2 className="w-4 h-4 mr-2" />
@@ -272,17 +272,15 @@ export function BudgetView({ projectId, onBack }: BudgetViewProps) {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="text-4xl font-bold text-foreground">
-              {formatCurrency(totalBudget, budgetCurrency)}
+            <div className={`text-4xl font-bold ${remaining >= 0 ? 'text-foreground' : 'text-destructive'}`}>
+              {formatCurrency(remaining, budgetCurrency)}
             </div>
             
             {/* Progress Bar */}
             <div className="space-y-2">
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Spent: {formatCurrency(totalSpent, budgetCurrency)}</span>
-                <span className={`font-medium ${remaining >= 0 ? 'text-success' : 'text-destructive'}`}>
-                  {remaining >= 0 ? 'Remaining' : 'Over budget'}: {formatCurrency(Math.abs(remaining), budgetCurrency)}
-                </span>
+                <span className="text-muted-foreground">Budget: {formatCurrency(totalBudget, budgetCurrency)}</span>
               </div>
               <div className="relative h-3 bg-muted rounded-full overflow-hidden">
                 <div 
