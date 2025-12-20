@@ -65,34 +65,34 @@ export function Dashboard() {
       variants={containerVariants}
       initial="hidden"
       animate="show"
-      className="p-6 space-y-6"
+      className="p-4 sm:p-6 space-y-4 sm:space-y-6"
     >
       {/* Header */}
       <motion.div variants={itemVariants}>
-        <h1 className="text-2xl font-bold text-foreground">Dashboard</h1>
-        <p className="text-muted-foreground mt-1">
+        <h1 className="text-xl sm:text-2xl font-bold text-foreground">Dashboard</h1>
+        <p className="text-sm text-muted-foreground mt-1">
           Track your projects and team progress
         </p>
       </motion.div>
 
       {/* Stats Grid */}
-      <motion.div variants={itemVariants} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <motion.div variants={itemVariants} className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {stats.map((stat, index) => (
           <motion.div
             key={stat.label}
             variants={itemVariants}
             whileHover={{ scale: 1.02 }}
-            className="bg-card border border-border rounded-xl p-5 relative overflow-hidden group"
+            className="bg-card border border-border rounded-xl p-3 sm:p-5 relative overflow-hidden group"
           >
             <div className="relative z-10">
               <div className={cn(
-                'w-10 h-10 rounded-lg bg-gradient-to-br flex items-center justify-center mb-3',
+                'w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-gradient-to-br flex items-center justify-center mb-2 sm:mb-3',
                 stat.color
               )}>
-                <stat.icon className="w-5 h-5 text-primary-foreground" />
+                <stat.icon className="w-4 h-4 sm:w-5 sm:h-5 text-primary-foreground" />
               </div>
-              <p className="text-3xl font-bold text-foreground">{stat.value}</p>
-              <p className="text-sm text-muted-foreground mt-1">{stat.label}</p>
+              <p className="text-2xl sm:text-3xl font-bold text-foreground">{stat.value}</p>
+              <p className="text-xs sm:text-sm text-muted-foreground mt-1">{stat.label}</p>
             </div>
             <div className={cn(
               'absolute inset-0 bg-gradient-to-br opacity-0 group-hover:opacity-5 transition-opacity',
@@ -103,9 +103,9 @@ export function Dashboard() {
       </motion.div>
 
       {/* Progress Overview */}
-      <motion.div variants={itemVariants} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <motion.div variants={itemVariants} className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
         {/* Completion Rate */}
-        <div className="bg-card border border-border rounded-xl p-6">
+        <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-semibold text-foreground">Overall Progress</h3>
             <TrendingUp className="w-5 h-5 text-primary" />
@@ -155,9 +155,9 @@ export function Dashboard() {
         </div>
 
         {/* Team Activity */}
-        <div className="bg-card border border-border rounded-xl p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-foreground">Team Members</h3>
+        <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
+          <div className="flex items-center justify-between mb-3 sm:mb-4">
+            <h3 className="font-semibold text-sm sm:text-base text-foreground">Team Members</h3>
             <Users className="w-5 h-5 text-primary" />
           </div>
           <div className="space-y-3">
@@ -194,8 +194,8 @@ export function Dashboard() {
 
       {/* Projects Overview */}
       <motion.div variants={itemVariants}>
-        <h3 className="font-semibold text-foreground mb-4">Active Projects</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <h3 className="font-semibold text-sm sm:text-base text-foreground mb-3 sm:mb-4">Active Projects</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
           {projects.map((project) => {
             const projectTasks = tasks.filter(t => t.projectId === project.id);
             const projectMilestones = milestones.filter(m => m.projectId === project.id);
@@ -208,30 +208,30 @@ export function Dashboard() {
               <motion.div
                 key={project.id}
                 whileHover={{ scale: 1.01 }}
-                className="bg-card border border-border rounded-xl p-5 cursor-pointer group"
+                className="bg-card border border-border rounded-xl p-4 sm:p-5 cursor-pointer group"
               >
                 <div className="flex items-start gap-3">
                   <div
-                    className="w-10 h-10 rounded-lg flex items-center justify-center"
+                    className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg flex items-center justify-center shrink-0"
                     style={{ backgroundColor: project.color }}
                   >
-                    <Zap className="w-5 h-5 text-primary-foreground" />
+                    <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-primary-foreground" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <h4 className="font-semibold text-foreground group-hover:text-primary transition-colors">
+                    <h4 className="font-semibold text-sm sm:text-base text-foreground group-hover:text-primary transition-colors truncate">
                       {project.name}
                     </h4>
-                    <p className="text-sm text-muted-foreground truncate">
+                    <p className="text-xs sm:text-sm text-muted-foreground truncate">
                       {project.description}
                     </p>
                   </div>
                 </div>
-                <div className="mt-4">
-                  <div className="flex items-center justify-between text-sm mb-2">
+                <div className="mt-3 sm:mt-4">
+                  <div className="flex items-center justify-between text-xs sm:text-sm mb-2">
                     <span className="text-muted-foreground">Progress</span>
                     <span className="font-medium text-foreground">{completionPercent}%</span>
                   </div>
-                  <div className="h-2 bg-secondary rounded-full overflow-hidden">
+                  <div className="h-1.5 sm:h-2 bg-secondary rounded-full overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all"
                       style={{ 
@@ -240,7 +240,7 @@ export function Dashboard() {
                       }}
                     />
                   </div>
-                  <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-3 sm:gap-4 mt-2 sm:mt-3 text-xs text-muted-foreground">
                     <span>{projectMilestones.length} milestones</span>
                     <span>{projectTasks.length} tasks</span>
                   </div>
@@ -254,20 +254,20 @@ export function Dashboard() {
       {/* Urgent Tasks */}
       {urgentTasks.length > 0 && (
         <motion.div variants={itemVariants}>
-          <h3 className="font-semibold text-foreground mb-4 flex items-center gap-2">
-            <AlertTriangle className="w-5 h-5 text-warning" />
+          <h3 className="font-semibold text-sm sm:text-base text-foreground mb-3 sm:mb-4 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5 text-warning" />
             Tasks Requiring Attention
           </h3>
           <div className="space-y-2">
             {urgentTasks.map((task) => (
               <div
                 key={task.id}
-                className="bg-warning/10 border border-warning/20 rounded-lg p-4 flex items-center gap-3"
+                className="bg-warning/10 border border-warning/20 rounded-lg p-3 sm:p-4 flex items-center gap-3"
               >
-                <Clock className="w-5 h-5 text-warning shrink-0" />
+                <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-warning shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <p className="font-medium text-foreground">{task.title}</p>
-                  <p className="text-sm text-muted-foreground">Due today or tomorrow</p>
+                  <p className="font-medium text-sm sm:text-base text-foreground truncate">{task.title}</p>
+                  <p className="text-xs sm:text-sm text-muted-foreground">Due today or tomorrow</p>
                 </div>
               </div>
             ))}
