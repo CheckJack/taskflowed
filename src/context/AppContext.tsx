@@ -119,7 +119,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       // Fetch all data in parallel
       const [projectsRes, milestonesRes, tasksRes, notificationsRes, profilesRes] = await Promise.all([
-        supabase.from('projects').select('*').order('created_at', { ascending: false }),
+        supabase.from('projects').select('*').order('order', { ascending: true }),
         supabase.from('milestones').select('*').order('order', { ascending: true }),
         supabase.from('tasks').select('*').order('created_at', { ascending: false }),
         supabase.from('notifications').select('*').order('created_at', { ascending: false }),
