@@ -166,13 +166,19 @@ export function TaskCard({ task, assignee }: TaskCardProps) {
                   <span>Notes</span>
                 </button>
 
-                {/* Time tracking button */}
+                {/* Time tracking button with hours display */}
                 <button
                   onClick={() => setTimeTrackingOpen(true)}
                   className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
                 >
                   <Timer className="w-3 h-3" />
-                  <span>Time</span>
+                  {task.actualHours !== null && task.estimatedHours !== null ? (
+                    <span>{task.actualHours}h / {task.estimatedHours}h</span>
+                  ) : task.estimatedHours !== null ? (
+                    <span>Est: {task.estimatedHours}h</span>
+                  ) : (
+                    <span>Time</span>
+                  )}
                 </button>
               </div>
             </div>
