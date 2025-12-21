@@ -52,3 +52,53 @@ export interface Notification {
   read: boolean;
   createdAt: Date;
 }
+
+export type MeetingStatus = 'scheduled' | 'active' | 'finished';
+
+export interface Meeting {
+  id: string;
+  title: string;
+  objective?: string;
+  scheduledAt: Date;
+  expectedDurationMinutes: number;
+  status: MeetingStatus;
+  organizerId: string;
+  projectId?: string;
+  jitsiRoomName: string;
+  jitsiServerUrl?: string;
+  startedAt?: Date;
+  endedAt?: Date;
+  whiteboardSnapshotId?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface MeetingParticipant {
+  id: string;
+  meetingId: string;
+  userId: string;
+  isRequired: boolean;
+  createdAt: Date;
+}
+
+export interface MeetingNote {
+  id: string;
+  meetingId: string;
+  userId: string;
+  content: string;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface MeetingDocument {
+  id: string;
+  meetingId: string;
+  userId: string;
+  documentName: string;
+  originalFileName: string;
+  filePath: string;
+  fileSize: number;
+  fileType: string;
+  uploadedAt: Date;
+}

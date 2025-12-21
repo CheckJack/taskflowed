@@ -7,6 +7,7 @@ import { ProjectView } from '@/components/ProjectView';
 import { SettingsView } from '@/components/SettingsView';
 import { AnalyticsView } from '@/components/AnalyticsView';
 import { LogsView } from '@/components/LogsView';
+import { MeetingsView } from '@/components/MeetingsView';
 import { NotificationPanel } from '@/components/NotificationPanel';
 import { TeamChat } from '@/components/TeamChat';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
@@ -14,12 +15,12 @@ import { Button } from '@/components/ui/button';
 import { Menu } from 'lucide-react';
 
 const Index = () => {
-  const [currentView, setCurrentView] = useState<'dashboard' | 'project' | 'settings' | 'analytics' | 'logs'>('dashboard');
+  const [currentView, setCurrentView] = useState<'dashboard' | 'project' | 'settings' | 'analytics' | 'logs' | 'meetings'>('dashboard');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
-  const handleNavigate = (view: 'dashboard' | 'project' | 'settings' | 'analytics' | 'logs') => {
+  const handleNavigate = (view: 'dashboard' | 'project' | 'settings' | 'analytics' | 'logs' | 'meetings') => {
     setCurrentView(view);
     setMobileMenuOpen(false);
   };
@@ -68,6 +69,7 @@ const Index = () => {
             {currentView === 'settings' && <SettingsView onBack={() => setCurrentView('dashboard')} />}
             {currentView === 'analytics' && <AnalyticsView />}
             {currentView === 'logs' && <LogsView />}
+            {currentView === 'meetings' && <MeetingsView />}
           </main>
         </div>
         <NotificationPanel 

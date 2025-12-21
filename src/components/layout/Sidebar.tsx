@@ -4,7 +4,7 @@ import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
-import { LayoutDashboard, FolderKanban, Bell, Settings, Plus, ChevronRight, Trash2, LogOut, GripVertical, BarChart3, Activity } from 'lucide-react';
+import { LayoutDashboard, FolderKanban, Bell, Settings, Plus, ChevronRight, Trash2, LogOut, GripVertical, BarChart3, Activity, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CreateProjectDialog } from '@/components/CreateProjectDialog';
 import {
@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 interface SidebarProps {
-  onNavigate: (view: 'dashboard' | 'project' | 'settings' | 'analytics' | 'logs') => void;
+  onNavigate: (view: 'dashboard' | 'project' | 'settings' | 'analytics' | 'logs' | 'meetings') => void;
   onOpenNotifications: () => void;
   currentView: string;
   isMobile?: boolean;
@@ -35,6 +35,7 @@ export function Sidebar({ onNavigate, onOpenNotifications, currentView, isMobile
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     { id: 'logs', label: 'Activity Logs', icon: Activity },
+    { id: 'meetings', label: 'Meetings', icon: Video },
   ];
 
   const handleDeleteProject = async () => {
@@ -72,7 +73,7 @@ export function Sidebar({ onNavigate, onOpenNotifications, currentView, isMobile
         {navItems.map((item) => (
           <button
             key={item.id}
-            onClick={() => onNavigate(item.id as 'dashboard' | 'project' | 'settings' | 'analytics')}
+            onClick={() => onNavigate(item.id as 'dashboard' | 'project' | 'settings' | 'analytics' | 'logs' | 'meetings')}
             className={cn(
               'w-full flex items-center gap-3 px-3 py-2 sm:py-2.5 rounded-lg text-sm font-medium transition-all',
               currentView === item.id

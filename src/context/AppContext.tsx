@@ -6,6 +6,7 @@ import { useToast } from '@/hooks/use-toast';
 export type TaskStatus = 'todo' | 'in-progress' | 'done';
 export type TaskPriority = 'low' | 'medium' | 'high';
 export type NotificationType = 'task-assigned' | 'status-update' | 'deadline-approaching' | 'deadline-passed';
+export type MeetingStatus = 'scheduled' | 'active' | 'finished';
 
 export interface User {
   id: string;
@@ -61,6 +62,54 @@ export interface Notification {
   createdAt: Date;
 }
 
+export interface Meeting {
+  id: string;
+  title: string;
+  objective?: string;
+  scheduledAt: Date;
+  expectedDurationMinutes: number;
+  status: MeetingStatus;
+  organizerId: string;
+  projectId?: string;
+  jitsiRoomName: string;
+  jitsiServerUrl?: string;
+  startedAt?: Date;
+  endedAt?: Date;
+  whiteboardSnapshotId?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface MeetingParticipant {
+  id: string;
+  meetingId: string;
+  userId: string;
+  isRequired: boolean;
+  createdAt: Date;
+}
+
+export interface MeetingNote {
+  id: string;
+  meetingId: string;
+  userId: string;
+  content: string;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface MeetingDocument {
+  id: string;
+  meetingId: string;
+  userId: string;
+  documentName: string;
+  originalFileName: string;
+  filePath: string;
+  fileSize: number;
+  fileType: string;
+  uploadedAt: Date;
+}
+
 interface AppContextType {
   projects: Project[];
   milestones: Milestone[];
@@ -71,6 +120,10 @@ interface AppContextType {
   selectedProjectId: string | null;
   searchQuery: string;
   loading: boolean;
+  meetings: Meeting[];
+  meetingParticipants: MeetingParticipant[];
+  meetingNotes: MeetingNote[];
+  meetingDocuments: MeetingDocument[];
   setSelectedProjectId: (id: string | null) => void;
   setSearchQuery: (query: string) => void;
   addProject: (project: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
@@ -89,6 +142,17 @@ interface AppContextType {
   filteredTasks: Task[];
   filteredMilestones: Milestone[];
   refreshData: () => Promise<void>;
+  // Meeting functions
+  createMeeting: (meeting: Omit<Meeting, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'jitsiRoomName'>, participantIds: string[]) => Promise<Meeting>;
+  updateMeeting: (meetingId: string, updates: Partial<Meeting>) => Promise<void>;
+  startMeeting: (meetingId: string) => Promise<void>;
+  finishMeeting: (meetingId: string) => Promise<void>;
+  deleteMeeting: (meetingId: string) => Promise<void>;
+  addMeetingNote: (meetingId: string, content: string) => Promise<void>;
+  updateMeetingNote: (noteId: string, content: string) => Promise<void>;
+  uploadMeetingDocument: (meetingId: string, file: File, documentName: string) => Promise<void>;
+  deleteMeetingDocument: (documentId: string) => Promise<void>;
+  getMeetingById: (meetingId: string) => Meeting | undefined;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -104,6 +168,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [meetingParticipants, setMeetingParticipants] = useState<MeetingParticipant[]>([]);
+  const [meetingNotes, setMeetingNotes] = useState<MeetingNote[]>([]);
+  const [meetingDocuments, setMeetingDocuments] = useState<MeetingDocument[]>([]);
 
   // Activity logging helper
   const logActivity = useCallback(async (
@@ -144,12 +212,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     try {
       // Fetch all data in parallel
-      const [projectsRes, milestonesRes, tasksRes, notificationsRes, profilesRes] = await Promise.all([
+      const [projectsRes, milestonesRes, tasksRes, notificationsRes, profilesRes, meetingsRes, participantsRes, notesRes, documentsRes] = await Promise.all([
         supabase.from('projects').select('*').order('order', { ascending: true }),
         supabase.from('milestones').select('*').order('order', { ascending: true }),
         supabase.from('tasks').select('*').order('order', { ascending: true }),
         supabase.from('notifications').select('*').order('created_at', { ascending: false }),
-        supabase.from('profiles').select('*')
+        supabase.from('profiles').select('*'),
+        supabase.from('meetings').select('*').order('scheduled_at', { ascending: false }),
+        supabase.from('meeting_participants').select('*'),
+        supabase.from('meeting_notes').select('*').order('created_at', { ascending: false }),
+        supabase.from('meeting_documents').select('*').order('uploaded_at', { ascending: false })
       ]);
 
       if (projectsRes.data) {
@@ -217,6 +289,62 @@ export function AppProvider({ children }: { children: ReactNode }) {
           name: p.name,
           email: p.email,
           avatar: p.avatar || p.name.substring(0, 2).toUpperCase()
+        })));
+      }
+
+      if (meetingsRes.data) {
+        setMeetings(meetingsRes.data.map(m => ({
+          id: m.id,
+          title: m.title,
+          objective: m.objective || undefined,
+          scheduledAt: new Date(m.scheduled_at),
+          expectedDurationMinutes: m.expected_duration_minutes,
+          status: m.status as MeetingStatus,
+          organizerId: m.organizer_id,
+          projectId: m.project_id || undefined,
+          jitsiRoomName: m.jitsi_room_name,
+          jitsiServerUrl: m.jitsi_server_url || undefined,
+          startedAt: m.started_at ? new Date(m.started_at) : undefined,
+          endedAt: m.ended_at ? new Date(m.ended_at) : undefined,
+          whiteboardSnapshotId: m.whiteboard_snapshot_id || undefined,
+          createdAt: new Date(m.created_at),
+          updatedAt: new Date(m.updated_at)
+        })));
+      }
+
+      if (participantsRes.data) {
+        setMeetingParticipants(participantsRes.data.map(p => ({
+          id: p.id,
+          meetingId: p.meeting_id,
+          userId: p.user_id,
+          isRequired: p.is_required,
+          createdAt: new Date(p.created_at)
+        })));
+      }
+
+      if (notesRes.data) {
+        setMeetingNotes(notesRes.data.map(n => ({
+          id: n.id,
+          meetingId: n.meeting_id,
+          userId: n.user_id,
+          content: n.content,
+          version: n.version,
+          createdAt: new Date(n.created_at),
+          updatedAt: new Date(n.updated_at)
+        })));
+      }
+
+      if (documentsRes.data) {
+        setMeetingDocuments(documentsRes.data.map(d => ({
+          id: d.id,
+          meetingId: d.meeting_id,
+          userId: d.user_id,
+          documentName: d.document_name,
+          originalFileName: d.original_file_name,
+          filePath: d.file_path,
+          fileSize: d.file_size,
+          fileType: d.file_type,
+          uploadedAt: new Date(d.uploaded_at)
         })));
       }
     } catch (error) {
@@ -621,6 +749,273 @@ export function AppProvider({ children }: { children: ReactNode }) {
     milestone.description.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  // Meeting functions
+  const generateJitsiRoomName = (title: string): string => {
+    const slug = title.toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .substring(0, 50);
+    const random = Math.random().toString(36).substring(2, 9);
+    return `${slug}-${random}`;
+  };
+
+  const createMeeting = async (
+    meetingData: Omit<Meeting, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'jitsiRoomName'>,
+    participantIds: string[]
+  ): Promise<Meeting> => {
+    if (!user) throw new Error('User not authenticated');
+
+    const jitsiRoomName = generateJitsiRoomName(meetingData.title);
+
+    const { data: meetingData_res, error: meetingError } = await supabase
+      .from('meetings')
+      .insert({
+        title: meetingData.title,
+        objective: meetingData.objective || null,
+        scheduled_at: meetingData.scheduledAt.toISOString(),
+        expected_duration_minutes: meetingData.expectedDurationMinutes,
+        status: 'scheduled',
+        organizer_id: user.id,
+        project_id: meetingData.projectId || null,
+        jitsi_room_name: jitsiRoomName,
+        jitsi_server_url: meetingData.jitsiServerUrl || null
+      })
+      .select()
+      .single();
+
+    if (meetingError) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to create meeting' });
+      throw meetingError;
+    }
+
+    // Add participants
+    if (participantIds.length > 0) {
+      const participants = participantIds.map(userId => ({
+        meeting_id: meetingData_res.id,
+        user_id: userId,
+        is_required: false
+      }));
+
+      await supabase.from('meeting_participants').insert(participants);
+    }
+
+    const newMeeting: Meeting = {
+      id: meetingData_res.id,
+      title: meetingData_res.title,
+      objective: meetingData_res.objective || undefined,
+      scheduledAt: new Date(meetingData_res.scheduled_at),
+      expectedDurationMinutes: meetingData_res.expected_duration_minutes,
+      status: meetingData_res.status as MeetingStatus,
+      organizerId: meetingData_res.organizer_id,
+      projectId: meetingData_res.project_id || undefined,
+      jitsiRoomName: meetingData_res.jitsi_room_name,
+      jitsiServerUrl: meetingData_res.jitsi_server_url || undefined,
+      createdAt: new Date(meetingData_res.created_at),
+      updatedAt: new Date(meetingData_res.updated_at)
+    };
+
+    setMeetings(prev => [newMeeting, ...prev]);
+    await fetchData(); // Refresh to get participants
+    await logActivity('created', 'meeting', newMeeting.id, newMeeting.title);
+    toast({ title: 'Success', description: 'Meeting created successfully' });
+    return newMeeting;
+  };
+
+  const updateMeeting = async (meetingId: string, updates: Partial<Meeting>) => {
+    const dbUpdates: any = {};
+    if (updates.title !== undefined) dbUpdates.title = updates.title;
+    if (updates.objective !== undefined) dbUpdates.objective = updates.objective;
+    if (updates.scheduledAt !== undefined) dbUpdates.scheduled_at = updates.scheduledAt.toISOString();
+    if (updates.expectedDurationMinutes !== undefined) dbUpdates.expected_duration_minutes = updates.expectedDurationMinutes;
+    if (updates.status !== undefined) dbUpdates.status = updates.status;
+    if (updates.projectId !== undefined) dbUpdates.project_id = updates.projectId || null;
+    if (updates.whiteboardSnapshotId !== undefined) dbUpdates.whiteboard_snapshot_id = updates.whiteboardSnapshotId || null;
+    if (updates.startedAt !== undefined) dbUpdates.started_at = updates.startedAt ? updates.startedAt.toISOString() : null;
+    if (updates.endedAt !== undefined) dbUpdates.ended_at = updates.endedAt ? updates.endedAt.toISOString() : null;
+
+    const { error } = await supabase
+      .from('meetings')
+      .update(dbUpdates)
+      .eq('id', meetingId);
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to update meeting' });
+      return;
+    }
+
+    setMeetings(prev =>
+      prev.map(m => m.id === meetingId ? { ...m, ...updates, updatedAt: new Date() } : m)
+    );
+    await logActivity('updated', 'meeting', meetingId);
+  };
+
+  const startMeeting = async (meetingId: string) => {
+    const meeting = meetings.find(m => m.id === meetingId);
+    if (!meeting) return;
+
+    await updateMeeting(meetingId, {
+      status: 'active',
+      startedAt: new Date()
+    });
+    await logActivity('started', 'meeting', meetingId, meeting.title);
+    toast({ title: 'Meeting started', description: 'The meeting is now active' });
+  };
+
+  const finishMeeting = async (meetingId: string) => {
+    const meeting = meetings.find(m => m.id === meetingId);
+    if (!meeting) return;
+
+    await updateMeeting(meetingId, {
+      status: 'finished',
+      endedAt: new Date()
+    });
+    await logActivity('finished', 'meeting', meetingId, meeting.title);
+    toast({ title: 'Meeting finished', description: 'The meeting has been completed' });
+  };
+
+  const deleteMeeting = async (meetingId: string) => {
+    const meeting = meetings.find(m => m.id === meetingId);
+    const { error } = await supabase
+      .from('meetings')
+      .delete()
+      .eq('id', meetingId);
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete meeting' });
+      return;
+    }
+
+    setMeetings(prev => prev.filter(m => m.id !== meetingId));
+    await logActivity('deleted', 'meeting', meetingId, meeting?.title);
+    toast({ title: 'Success', description: 'Meeting deleted successfully' });
+  };
+
+  const addMeetingNote = async (meetingId: string, content: string) => {
+    if (!user) return;
+
+    const { data, error } = await supabase
+      .from('meeting_notes')
+      .insert({
+        meeting_id: meetingId,
+        user_id: user.id,
+        content
+      })
+      .select()
+      .single();
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to add note' });
+      return;
+    }
+
+    const newNote: MeetingNote = {
+      id: data.id,
+      meetingId: data.meeting_id,
+      userId: data.user_id,
+      content: data.content,
+      version: data.version,
+      createdAt: new Date(data.created_at),
+      updatedAt: new Date(data.updated_at)
+    };
+
+    setMeetingNotes(prev => [newNote, ...prev]);
+  };
+
+  const updateMeetingNote = async (noteId: string, content: string) => {
+    const { error } = await supabase
+      .from('meeting_notes')
+      .update({ content })
+      .eq('id', noteId);
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to update note' });
+      return;
+    }
+
+    setMeetingNotes(prev =>
+      prev.map(n => n.id === noteId ? { ...n, content, updatedAt: new Date() } : n)
+    );
+  };
+
+  const uploadMeetingDocument = async (meetingId: string, file: File, documentName: string) => {
+    if (!user) return;
+
+    const fileExt = file.name.split('.').pop();
+    const fileName = `${meetingId}/${Date.now()}.${fileExt}`;
+    const filePath = `meeting-documents/${fileName}`;
+
+    // Upload file to Supabase storage (assuming you have a storage bucket)
+    // For now, we'll store the file path and handle upload separately
+    const { data: uploadData, error: uploadError } = await supabase.storage
+      .from('meeting-documents')
+      .upload(filePath, file);
+
+    if (uploadError) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to upload document' });
+      return;
+    }
+
+    const { data: { publicUrl } } = supabase.storage
+      .from('meeting-documents')
+      .getPublicUrl(filePath);
+
+    const { data, error } = await supabase
+      .from('meeting_documents')
+      .insert({
+        meeting_id: meetingId,
+        user_id: user.id,
+        document_name: documentName,
+        original_file_name: file.name,
+        file_path: publicUrl,
+        file_size: file.size,
+        file_type: file.type
+      })
+      .select()
+      .single();
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to save document record' });
+      return;
+    }
+
+    const newDoc: MeetingDocument = {
+      id: data.id,
+      meetingId: data.meeting_id,
+      userId: data.user_id,
+      documentName: data.document_name,
+      originalFileName: data.original_file_name,
+      filePath: data.file_path,
+      fileSize: data.file_size,
+      fileType: data.file_type,
+      uploadedAt: new Date(data.uploaded_at)
+    };
+
+    setMeetingDocuments(prev => [newDoc, ...prev]);
+    toast({ title: 'Success', description: 'Document uploaded successfully' });
+  };
+
+  const deleteMeetingDocument = async (documentId: string) => {
+    const doc = meetingDocuments.find(d => d.id === documentId);
+    if (!doc) return;
+
+    const { error } = await supabase
+      .from('meeting_documents')
+      .delete()
+      .eq('id', documentId);
+
+    if (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete document' });
+      return;
+    }
+
+    setMeetingDocuments(prev => prev.filter(d => d.id !== documentId));
+    toast({ title: 'Success', description: 'Document deleted successfully' });
+  };
+
+  const getMeetingById = (meetingId: string): Meeting | undefined => {
+    return meetings.find(m => m.id === meetingId);
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -633,6 +1028,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         selectedProjectId,
         searchQuery,
         loading,
+        meetings,
+        meetingParticipants,
+        meetingNotes,
+        meetingDocuments,
         setSelectedProjectId,
         setSearchQuery,
         addProject,
@@ -651,6 +1050,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         filteredTasks,
         filteredMilestones,
         refreshData: fetchData,
+        createMeeting,
+        updateMeeting,
+        startMeeting,
+        finishMeeting,
+        deleteMeeting,
+        addMeetingNote,
+        updateMeetingNote,
+        uploadMeetingDocument,
+        deleteMeetingDocument,
+        getMeetingById,
       }}
     >
       {children}
