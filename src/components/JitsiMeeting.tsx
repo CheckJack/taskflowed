@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { logger } from '@/lib/logger';
 
 declare global {
   interface Window {
@@ -126,7 +127,7 @@ export function JitsiMeeting({
     };
 
     script.onerror = () => {
-      console.error('Failed to load Jitsi Meet external API');
+      logger.error('Failed to load Jitsi Meet external API');
     };
 
     document.body.appendChild(script);
@@ -136,7 +137,7 @@ export function JitsiMeeting({
         try {
           apiRef.current.dispose();
         } catch (error) {
-          console.error('Error disposing Jitsi API:', error);
+          logger.error('Error disposing Jitsi API', error);
         }
       }
       if (document.body.contains(script)) {

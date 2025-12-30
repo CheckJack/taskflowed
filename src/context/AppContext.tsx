@@ -2,6 +2,10 @@ import React, { createContext, useContext, useState, ReactNode, useEffect, useCa
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
+import { api as apiClient } from '@/lib/api';
+import { connectSocket, getSocket, disconnectSocket } from '@/lib/socket';
+import { playNotificationSound, shouldPlaySound } from '@/lib/sound';
+import { logger } from '@/lib/logger';
 
 export type TaskStatus = 'todo' | 'in-progress' | 'done';
 export type TaskPriority = 'low' | 'medium' | 'high';
@@ -46,9 +50,16 @@ export interface Task {
   deadline: Date;
   createdAt: Date;
   updatedAt: Date;
-  estimatedHours: number | null;
+      estimatedHours: number | null;
   actualHours: number | null;
   order: number;
+  startDate?: Date;
+  isRecurring?: boolean;
+  recurrencePattern?: 'daily' | 'weekly' | 'monthly' | 'yearly';
+  recurrenceInterval?: number;
+  recurrenceEndDate?: Date;
+  nextOccurrenceDate?: Date;
+  parentTaskId?: string;
 }
 
 export interface Notification {
@@ -138,6 +149,8 @@ interface AppContextType {
   addNotification: (notification: Omit<Notification, 'id' | 'createdAt'>) => Promise<void>;
   markNotificationRead: (notificationId: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
+  deleteNotification: (notificationId: string) => Promise<void>;
+  deleteAllReadNotifications: () => Promise<void>;
   unreadNotificationCount: number;
   filteredTasks: Task[];
   filteredMilestones: Milestone[];
@@ -184,16 +197,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!user) return;
     
     try {
-      await supabase.from('activity_logs').insert({
-        user_id: user.id,
+      await apiClient.createActivityLog({
         action,
         entity_type: entityType,
-        entity_id: entityId || null,
-        entity_name: entityName || null,
-        details: details || null
+        entity_id: entityId || undefined,
+        entity_name: entityName || undefined,
+        details: details || undefined
       });
     } catch (error) {
-      console.error('Failed to log activity:', error);
+      logger.error('Failed to log activity', error);
     }
   }, [user]);
 
@@ -204,28 +216,58 @@ export function AppProvider({ children }: { children: ReactNode }) {
     avatar: profile.avatar || profile.name.substring(0, 2).toUpperCase()
   } : null;
 
+  // Ensure backend token exists when we have Supabase user
+  const ensureBackendToken = useCallback(async () => {
+    if (!user || !profile) return;
+    
+    // Check if we already have a backend token
+    const existingToken = localStorage.getItem('auth_token');
+    if (existingToken) {
+      // Verify token is still valid
+      try {
+        await apiClient.getCurrentUser();
+        return; // Token is valid
+      } catch (error) {
+        // Token invalid, clear it and get a new one
+        localStorage.removeItem('auth_token');
+      }
+    }
+
+    // Sync Supabase user to backend and get token
+    try {
+      await apiClient.syncSupabaseUser(user.id, user.email || profile.email, profile.name);
+    } catch (error) {
+      logger.error('Failed to sync Supabase user to backend', error);
+    }
+  }, [user, profile]);
+
   const fetchData = useCallback(async () => {
     if (!user) {
       setLoading(false);
       return;
     }
 
+    // Ensure we have a backend token before fetching meetings
+    await ensureBackendToken();
+
     try {
-      // Fetch all data in parallel
-      const [projectsRes, milestonesRes, tasksRes, notificationsRes, profilesRes, meetingsRes, participantsRes, notesRes, documentsRes] = await Promise.all([
-        supabase.from('projects').select('*').order('order', { ascending: true }),
-        supabase.from('milestones').select('*').order('order', { ascending: true }),
-        supabase.from('tasks').select('*').order('order', { ascending: true }),
-        supabase.from('notifications').select('*').order('created_at', { ascending: false }),
-        supabase.from('profiles').select('*'),
-        supabase.from('meetings').select('*').order('scheduled_at', { ascending: false }),
-        supabase.from('meeting_participants').select('*'),
-        supabase.from('meeting_notes').select('*').order('created_at', { ascending: false }),
-        supabase.from('meeting_documents').select('*').order('uploaded_at', { ascending: false })
+      // Fetch all data in parallel - ALL using backend API
+      const [projectsRes, milestonesRes, tasksRes, notificationsData, profilesData, meetingsData] = await Promise.all([
+        apiClient.getProjects().catch(() => ({ data: [], pagination: { total: 0, limit: 100, offset: 0, hasMore: false } })),
+        apiClient.getMilestones().catch(() => ({ data: [], pagination: { total: 0, limit: 100, offset: 0, hasMore: false } })),
+        apiClient.getTasks().catch(() => ({ data: [], pagination: { total: 0, limit: 100, offset: 0, hasMore: false } })),
+        apiClient.getNotifications({ limit: 100 }).catch(() => ({ notifications: [], pagination: { total: 0, limit: 100, offset: 0, hasMore: false } })),
+        apiClient.getProfiles().catch(() => []),
+        apiClient.getMeetings(true).catch(() => ({ meetings: [], participants: [], notes: [], documents: [] })),
       ]);
 
-      if (projectsRes.data) {
-        setProjects(projectsRes.data.map(p => ({
+      // Extract data from API responses (backend returns { data: [], pagination: {} } format)
+      const projectsData = Array.isArray(projectsRes) ? projectsRes : (projectsRes.data || []);
+      const milestonesData = Array.isArray(milestonesRes) ? milestonesRes : (milestonesRes.data || []);
+      const tasksData = Array.isArray(tasksRes) ? tasksRes : (tasksRes.data || []);
+
+      if (projectsData.length > 0) {
+        setProjects(projectsData.map((p: any) => ({
           id: p.id,
           name: p.name,
           description: p.description || '',
@@ -234,13 +276,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           updatedAt: new Date(p.updated_at)
         })));
         
-        if (projectsRes.data.length > 0 && !selectedProjectId) {
-          setSelectedProjectId(projectsRes.data[0].id);
+        if (projectsData.length > 0 && !selectedProjectId) {
+          setSelectedProjectId(projectsData[0].id);
         }
       }
 
-      if (milestonesRes.data) {
-        setMilestones(milestonesRes.data.map(m => ({
+      if (milestonesData.length > 0) {
+        setMilestones(milestonesData.map((m: any) => ({
           id: m.id,
           title: m.title,
           description: m.description || '',
@@ -251,8 +293,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })));
       }
 
-      if (tasksRes.data) {
-        setTasks(tasksRes.data.map(t => ({
+      if (tasksData.length > 0) {
+        setTasks(tasksData.map((t: any) => ({
           id: t.id,
           title: t.title,
           description: t.description || '',
@@ -264,14 +306,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
           deadline: new Date(t.deadline),
           createdAt: new Date(t.created_at),
           updatedAt: new Date(t.updated_at),
-          estimatedHours: t.estimated_hours,
-          actualHours: t.actual_hours,
-          order: t.order ?? 0
-        })));
+      estimatedHours: t.estimated_hours,
+      actualHours: t.actual_hours,
+      order: t.order ?? 0,
+      startDate: t.start_date ? new Date(t.start_date) : undefined,
+      isRecurring: t.is_recurring,
+      recurrencePattern: t.recurrence_pattern,
+      recurrenceInterval: t.recurrence_interval,
+      recurrenceEndDate: t.recurrence_end_date ? new Date(t.recurrence_end_date) : undefined,
+      nextOccurrenceDate: t.next_occurrence_date ? new Date(t.next_occurrence_date) : undefined,
+    })));
       }
 
-      if (notificationsRes.data) {
-        setNotifications(notificationsRes.data.map(n => ({
+      if (notificationsData && 'notifications' in notificationsData) {
+        setNotifications(notificationsData.notifications.map((n: any) => ({
           id: n.id,
           type: n.type as NotificationType,
           title: n.title,
@@ -283,8 +331,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })));
       }
 
-      if (profilesRes.data) {
-        setUsers(profilesRes.data.map(p => ({
+      if (Array.isArray(profilesData)) {
+        setUsers(profilesData.map((p: any) => ({
           id: p.id,
           name: p.name,
           email: p.email,
@@ -292,8 +340,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })));
       }
 
-      if (meetingsRes.data) {
-        setMeetings(meetingsRes.data.map(m => ({
+      // Handle meetings data from API
+      // Check if meetingsData is the new batch format or old array format
+      let meetingsArray: any[] = [];
+      let participantsArray: any[] = [];
+      let notesArray: any[] = [];
+      let documentsArray: any[] = [];
+
+      if (meetingsData && typeof meetingsData === 'object' && 'meetings' in meetingsData) {
+        // New batch format
+        meetingsArray = meetingsData.meetings || [];
+        participantsArray = meetingsData.participants || [];
+        notesArray = meetingsData.notes || [];
+        documentsArray = meetingsData.documents || [];
+      } else if (Array.isArray(meetingsData)) {
+        // Old format - fallback to individual fetching
+        meetingsArray = meetingsData;
+        const allParticipants: any[] = [];
+        const allNotes: any[] = [];
+        const allDocuments: any[] = [];
+
+        for (const meeting of meetingsArray) {
+          try {
+            const [participants, notes, documents] = await Promise.all([
+              apiClient.getMeetingParticipants(meeting.id).catch(() => []),
+              apiClient.getMeetingNotes(meeting.id).catch(() => []),
+              apiClient.getMeetingDocuments(meeting.id).catch(() => [])
+            ]);
+            
+            allParticipants.push(...(Array.isArray(participants) ? participants : []));
+            allNotes.push(...(Array.isArray(notes) ? notes : []));
+            allDocuments.push(...(Array.isArray(documents) ? documents : []));
+          } catch (error) {
+            console.error(`Error fetching data for meeting ${meeting.id}:`, error);
+          }
+        }
+        participantsArray = allParticipants;
+        notesArray = allNotes;
+        documentsArray = allDocuments;
+      }
+
+      if (meetingsArray.length > 0) {
+        setMeetings(meetingsArray.map((m: any) => ({
           id: m.id,
           title: m.title,
           objective: m.objective || undefined,
@@ -310,20 +398,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
           createdAt: new Date(m.created_at),
           updatedAt: new Date(m.updated_at)
         })));
-      }
 
-      if (participantsRes.data) {
-        setMeetingParticipants(participantsRes.data.map(p => ({
+        setMeetingParticipants(participantsArray.map((p: any) => ({
           id: p.id,
           meetingId: p.meeting_id,
           userId: p.user_id,
           isRequired: p.is_required,
           createdAt: new Date(p.created_at)
         })));
-      }
 
-      if (notesRes.data) {
-        setMeetingNotes(notesRes.data.map(n => ({
+        setMeetingNotes(notesArray.map((n: any) => ({
           id: n.id,
           meetingId: n.meeting_id,
           userId: n.user_id,
@@ -332,10 +416,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           createdAt: new Date(n.created_at),
           updatedAt: new Date(n.updated_at)
         })));
-      }
 
-      if (documentsRes.data) {
-        setMeetingDocuments(documentsRes.data.map(d => ({
+        setMeetingDocuments(documentsArray.map((d: any) => ({
           id: d.id,
           meetingId: d.meeting_id,
           userId: d.user_id,
@@ -358,100 +440,175 @@ export function AppProvider({ children }: { children: ReactNode }) {
     fetchData();
   }, [fetchData]);
 
-  // Subscribe to realtime notifications
+  // Subscribe to realtime notifications via Socket.io
   useEffect(() => {
     if (!user) return;
 
-    const channel = supabase
-      .channel('notifications-changes')
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'notifications',
-          filter: `user_id=eq.${user.id}`
-        },
-        (payload) => {
-          const n = payload.new as any;
-          const newNotification: Notification = {
-            id: n.id,
-            type: n.type as NotificationType,
-            title: n.title,
-            message: n.message,
-            userId: n.user_id,
-            taskId: n.task_id || undefined,
-            read: n.read,
-            createdAt: new Date(n.created_at)
-          };
-          setNotifications(prev => [newNotification, ...prev]);
-          
-          toast({
-            title: newNotification.title,
-            description: newNotification.message,
-          });
-        }
-      )
-      .subscribe();
+    const token = localStorage.getItem('auth_token');
+    if (!token) return;
+
+    const socket = connectSocket(token);
+
+    socket.on('notification', (n: any) => {
+      // Only process notifications for current user
+      if (n.user_id !== user?.id && n.user_id !== profile?.id) return;
+
+      const newNotification: Notification = {
+        id: n.id,
+        type: n.type as NotificationType,
+        title: n.title,
+        message: n.message,
+        userId: n.user_id,
+        taskId: n.task_id || undefined,
+        read: n.read,
+        createdAt: new Date(n.created_at)
+      };
+      setNotifications(prev => [newNotification, ...prev]);
+      
+      // Play notification sound
+      if (shouldPlaySound(true)) {
+        playNotificationSound();
+      }
+      
+      toast({
+        title: newNotification.title,
+        description: newNotification.message,
+      });
+    });
 
     return () => {
-      supabase.removeChannel(channel);
+      const currentSocket = getSocket();
+      if (currentSocket) {
+        currentSocket.off('notification');
+      }
     };
-  }, [user, toast]);
+  }, [user, profile, toast]);
+
+  // Subscribe to realtime meeting updates via Socket.io
+  useEffect(() => {
+    if (!user) return;
+
+    const token = localStorage.getItem('auth_token');
+    if (!token) return;
+
+    const socket = connectSocket(token);
+
+    socket.on('meeting:created', (data: { meetingId: string; meeting: any }) => {
+      const m = data.meeting;
+      const newMeeting: Meeting = {
+        id: m.id,
+        title: m.title,
+        objective: m.objective || undefined,
+        scheduledAt: new Date(m.scheduled_at),
+        expectedDurationMinutes: m.expected_duration_minutes,
+        status: m.status as MeetingStatus,
+        organizerId: m.organizer_id,
+        projectId: m.project_id || undefined,
+        jitsiRoomName: m.jitsi_room_name,
+        jitsiServerUrl: m.jitsi_server_url || undefined,
+        startedAt: m.started_at ? new Date(m.started_at) : undefined,
+        endedAt: m.ended_at ? new Date(m.ended_at) : undefined,
+        whiteboardSnapshotId: m.whiteboard_snapshot_id || undefined,
+        createdAt: new Date(m.created_at),
+        updatedAt: new Date(m.updated_at)
+      };
+      setMeetings(prev => [newMeeting, ...prev]);
+    });
+
+    socket.on('meeting:updated', (data: { meetingId: string; meeting?: any; status?: string }) => {
+      if (data.meeting) {
+        const m = data.meeting;
+        setMeetings(prev => prev.map(meeting => 
+          meeting.id === data.meetingId ? {
+            ...meeting,
+            title: m.title,
+            objective: m.objective || undefined,
+            scheduledAt: new Date(m.scheduled_at),
+            expectedDurationMinutes: m.expected_duration_minutes,
+            status: m.status as MeetingStatus,
+            projectId: m.project_id || undefined,
+            jitsiRoomName: m.jitsi_room_name,
+            jitsiServerUrl: m.jitsi_server_url || undefined,
+            startedAt: m.started_at ? new Date(m.started_at) : undefined,
+            endedAt: m.ended_at ? new Date(m.ended_at) : undefined,
+            whiteboardSnapshotId: m.whiteboard_snapshot_id || undefined,
+            updatedAt: new Date(m.updated_at)
+          } : meeting
+        ));
+      } else if (data.status) {
+        // Partial update with just status
+        setMeetings(prev => prev.map(meeting => 
+          meeting.id === data.meetingId ? {
+            ...meeting,
+            status: data.status as MeetingStatus,
+            startedAt: data.status === 'active' ? new Date() : meeting.startedAt,
+            endedAt: data.status === 'finished' ? new Date() : meeting.endedAt,
+            updatedAt: new Date()
+          } : meeting
+        ));
+      }
+    });
+
+    socket.on('meeting:deleted', (data: { meetingId: string }) => {
+      setMeetings(prev => prev.filter(m => m.id !== data.meetingId));
+      setMeetingParticipants(prev => prev.filter(p => p.meetingId !== data.meetingId));
+      setMeetingNotes(prev => prev.filter(n => n.meetingId !== data.meetingId));
+      setMeetingDocuments(prev => prev.filter(d => d.meetingId !== data.meetingId));
+    });
+
+    return () => {
+      const currentSocket = getSocket();
+      if (currentSocket) {
+        currentSocket.off('meeting:created');
+        currentSocket.off('meeting:updated');
+        currentSocket.off('meeting:deleted');
+      }
+    };
+  }, [user]);
 
   const addProject = async (projectData: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>) => {
     if (!user) return;
 
-    const { data, error } = await supabase
-      .from('projects')
-      .insert({
+    try {
+      const data = await apiClient.createProject({
         name: projectData.name,
         description: projectData.description,
         color: projectData.color,
-        user_id: user.id
-      })
-      .select()
-      .single();
+      });
 
-    if (error) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to create project' });
-      return;
+      const newProject: Project = {
+        id: data.id,
+        name: data.name,
+        description: data.description || '',
+        color: data.color,
+        createdAt: new Date(data.created_at),
+        updatedAt: new Date(data.updated_at)
+      };
+
+      setProjects(prev => [newProject, ...prev]);
+      setSelectedProjectId(newProject.id);
+      await logActivity('created', 'project', newProject.id, newProject.name);
+      toast({ title: 'Success', description: 'Project created successfully' });
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Error', description: error.message || 'Failed to create project' });
     }
-
-    const newProject: Project = {
-      id: data.id,
-      name: data.name,
-      description: data.description || '',
-      color: data.color,
-      createdAt: new Date(data.created_at),
-      updatedAt: new Date(data.updated_at)
-    };
-
-    setProjects(prev => [newProject, ...prev]);
-    setSelectedProjectId(newProject.id);
-    await logActivity('created', 'project', newProject.id, newProject.name);
-    toast({ title: 'Success', description: 'Project created successfully' });
   };
 
   const deleteProject = async (projectId: string) => {
-    const { error } = await supabase
-      .from('projects')
-      .delete()
-      .eq('id', projectId);
+    try {
+      await apiClient.deleteProject(projectId);
 
-    if (error) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete project' });
-      return;
+      const project = projects.find(p => p.id === projectId);
+      setProjects(prev => prev.filter(p => p.id !== projectId));
+      if (selectedProjectId === projectId) {
+        const remaining = projects.filter(p => p.id !== projectId);
+        setSelectedProjectId(remaining.length > 0 ? remaining[0].id : null);
+      }
+      await logActivity('deleted', 'project', projectId, project?.name);
+      toast({ title: 'Success', description: 'Project deleted successfully' });
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Error', description: error.message || 'Failed to delete project' });
     }
-
-    const project = projects.find(p => p.id === projectId);
-    setProjects(prev => prev.filter(p => p.id !== projectId));
-    if (selectedProjectId === projectId) {
-      const remaining = projects.filter(p => p.id !== projectId);
-      setSelectedProjectId(remaining.length > 0 ? remaining[0].id : null);
-    }
-    await logActivity('deleted', 'project', projectId, project?.name);
-    toast({ title: 'Success', description: 'Project deleted successfully' });
   };
 
   const reorderProjects = async (sourceIndex: number, destIndex: number) => {
@@ -462,79 +619,88 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Update local state immediately for responsiveness
     setProjects(reordered);
     
-    // Update order in database
+    // Update order in database via API
     const updates = reordered.map((project, index) => ({
       id: project.id,
       order: index
     }));
     
-    for (const update of updates) {
-      await supabase
-        .from('projects')
-        .update({ order: update.order })
-        .eq('id', update.id);
+    try {
+      for (const update of updates) {
+        await apiClient.updateProject(update.id, { order: update.order });
+      }
+    } catch (error: any) {
+      logger.error('Failed to update project order', error);
+      // Revert local state on error
+      setProjects(projects);
     }
   };
 
-  const addTask = async (taskData: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>) => {
+  const addTask = async (taskData: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'order'>) => {
     if (!user) return;
 
-    const { data, error } = await supabase
-      .from('tasks')
-      .insert({
+    try {
+      const result = await apiClient.createTask({
         title: taskData.title,
         description: taskData.description,
         status: taskData.status,
         priority: taskData.priority,
-        assignee_id: taskData.assigneeId,
+        assignee_id: taskData.assigneeId || undefined,
         milestone_id: taskData.milestoneId,
         project_id: taskData.projectId,
         deadline: taskData.deadline.toISOString(),
-        user_id: user.id,
-        estimated_hours: taskData.estimatedHours,
-        actual_hours: taskData.actualHours
-      })
-      .select()
-      .single();
-
-    if (error) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to create task' });
-      return;
-    }
-
-    const newTask: Task = {
-      id: data.id,
-      title: data.title,
-      description: data.description || '',
-      status: data.status as TaskStatus,
-      priority: data.priority as TaskPriority,
-      assigneeId: data.assignee_id,
-      milestoneId: data.milestone_id,
-      projectId: data.project_id,
-      deadline: new Date(data.deadline),
-      createdAt: new Date(data.created_at),
-      updatedAt: new Date(data.updated_at),
-      estimatedHours: data.estimated_hours,
-      actualHours: data.actual_hours,
-      order: data.order ?? 0
-    };
-
-    setTasks(prev => [newTask, ...prev]);
-
-    // Create notification for assignee
-    if (taskData.assigneeId && taskData.assigneeId !== user.id) {
-      await addNotification({
-        type: 'task-assigned',
-        title: 'New task assigned',
-        message: `You have been assigned to "${taskData.title}"`,
-        userId: taskData.assigneeId,
-        taskId: newTask.id,
-        read: false,
+        estimated_hours: taskData.estimatedHours || undefined,
+        actual_hours: taskData.actualHours || undefined,
+        start_date: taskData.startDate?.toISOString(),
+        is_recurring: taskData.isRecurring || undefined,
+        recurrence_pattern: taskData.recurrencePattern,
+        recurrence_interval: taskData.recurrenceInterval,
+        recurrence_end_date: taskData.recurrenceEndDate?.toISOString(),
       });
-    }
 
-    await logActivity('created', 'task', newTask.id, newTask.title);
-    toast({ title: 'Success', description: 'Task created successfully' });
+      const newTask: Task = {
+        id: result.id,
+        title: result.title,
+        description: result.description || '',
+        status: result.status as TaskStatus,
+        priority: result.priority as TaskPriority,
+        assigneeId: result.assignee_id,
+        milestoneId: result.milestone_id,
+        projectId: result.project_id,
+        deadline: new Date(result.deadline),
+        createdAt: new Date(result.created_at),
+        updatedAt: new Date(result.updated_at),
+        estimatedHours: result.estimated_hours,
+        actualHours: result.actual_hours,
+        order: result.order ?? 0,
+        startDate: result.start_date ? new Date(result.start_date) : undefined,
+        isRecurring: result.is_recurring,
+        recurrencePattern: result.recurrence_pattern,
+        recurrenceInterval: result.recurrence_interval,
+        recurrenceEndDate: result.recurrence_end_date ? new Date(result.recurrence_end_date) : undefined,
+        nextOccurrenceDate: result.next_occurrence_date ? new Date(result.next_occurrence_date) : undefined,
+      };
+
+      setTasks(prev => [newTask, ...prev]);
+
+      // Create notification for assignee
+      if (taskData.assigneeId && taskData.assigneeId !== user.id) {
+        await addNotification({
+          type: 'task-assigned',
+          title: 'New task assigned',
+          message: `You have been assigned to "${taskData.title}"`,
+          userId: taskData.assigneeId,
+          taskId: newTask.id,
+          read: false,
+        });
+      }
+
+      await logActivity('created', 'task', newTask.id, newTask.title);
+      toast({ title: 'Success', description: 'Task created successfully' });
+    } catch (error) {
+      console.error('Error creating task:', error);
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to create task' });
+    }
   };
 
   const updateTask = async (taskId: string, updates: Partial<Task>) => {
@@ -628,109 +794,116 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return updatedTasks;
     });
 
-    // Persist to database
-    for (const update of updates) {
-      await supabase
-        .from('tasks')
-        .update({ order: update.order, status: update.status })
-        .eq('id', update.id);
+    // Persist to database via API
+    try {
+      for (const update of updates) {
+        await apiClient.updateTask(update.id, { 
+          order: update.order, 
+          status: update.status 
+        });
+      }
+    } catch (error: any) {
+      logger.error('Failed to update task order/status', error);
+      // Optionally revert local state on error
     }
   };
 
   const addMilestone = async (milestoneData: Omit<Milestone, 'id' | 'createdAt'>) => {
     if (!user) return;
 
-    const { data, error } = await supabase
-      .from('milestones')
-      .insert({
+    try {
+      const data = await apiClient.createMilestone({
         title: milestoneData.title,
         description: milestoneData.description,
         project_id: milestoneData.projectId,
         deadline: milestoneData.deadline.toISOString(),
         order: milestoneData.order,
-        user_id: user.id
-      })
-      .select()
-      .single();
+      });
 
-    if (error) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to create milestone' });
-      return;
+      const newMilestone: Milestone = {
+        id: data.id,
+        title: data.title,
+        description: data.description || '',
+        projectId: data.project_id,
+        deadline: new Date(data.deadline),
+        createdAt: new Date(data.created_at),
+        order: data.order
+      };
+
+      setMilestones(prev => [...prev, newMilestone]);
+      await logActivity('created', 'milestone', newMilestone.id, newMilestone.title);
+      toast({ title: 'Success', description: 'Milestone created successfully' });
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Error', description: error.message || 'Failed to create milestone' });
     }
-
-    const newMilestone: Milestone = {
-      id: data.id,
-      title: data.title,
-      description: data.description || '',
-      projectId: data.project_id,
-      deadline: new Date(data.deadline),
-      createdAt: new Date(data.created_at),
-      order: data.order
-    };
-
-    setMilestones(prev => [...prev, newMilestone]);
-    await logActivity('created', 'milestone', newMilestone.id, newMilestone.title);
-    toast({ title: 'Success', description: 'Milestone created successfully' });
   };
 
   const deleteMilestone = async (milestoneId: string) => {
-    const { error } = await supabase
-      .from('milestones')
-      .delete()
-      .eq('id', milestoneId);
+    try {
+      await apiClient.deleteMilestone(milestoneId);
 
-    if (error) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete milestone' });
-      return;
+      const milestone = milestones.find(m => m.id === milestoneId);
+      setMilestones(prev => prev.filter(m => m.id !== milestoneId));
+      await logActivity('deleted', 'milestone', milestoneId, milestone?.title);
+      toast({ title: 'Success', description: 'Milestone deleted successfully' });
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Error', description: error.message || 'Failed to delete milestone' });
     }
-
-    const milestone = milestones.find(m => m.id === milestoneId);
-    setMilestones(prev => prev.filter(m => m.id !== milestoneId));
-    await logActivity('deleted', 'milestone', milestoneId, milestone?.title);
-    toast({ title: 'Success', description: 'Milestone deleted successfully' });
   };
 
   const addNotification = async (notificationData: Omit<Notification, 'id' | 'createdAt'>) => {
-    const { error } = await supabase
-      .from('notifications')
-      .insert({
+    try {
+      await apiClient.createNotification({
         type: notificationData.type,
         title: notificationData.title,
         message: notificationData.message,
         user_id: notificationData.userId,
-        task_id: notificationData.taskId,
-        read: notificationData.read
+        task_id: notificationData.taskId
       });
-
-    if (error) {
+      // Notification will be added via Socket.io event
+    } catch (error) {
       console.error('Failed to create notification:', error);
     }
   };
 
   const markNotificationRead = async (notificationId: string) => {
-    const { error } = await supabase
-      .from('notifications')
-      .update({ read: true })
-      .eq('id', notificationId);
-
-    if (!error) {
+    try {
+      await apiClient.markNotificationRead(notificationId);
       setNotifications(prev =>
         prev.map(n => (n.id === notificationId ? { ...n, read: true } : n))
       );
+    } catch (error) {
+      console.error('Failed to mark notification as read:', error);
     }
   };
 
   const markAllNotificationsRead = async () => {
-    if (!user) return;
-
-    const { error } = await supabase
-      .from('notifications')
-      .update({ read: true })
-      .eq('user_id', user.id)
-      .eq('read', false);
-
-    if (!error) {
+    try {
+      await apiClient.markAllNotificationsRead();
       setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    } catch (error) {
+      console.error('Failed to mark all notifications as read:', error);
+    }
+  };
+
+  const deleteNotification = async (notificationId: string) => {
+    try {
+      await apiClient.deleteNotification(notificationId);
+      setNotifications(prev => prev.filter(n => n.id !== notificationId));
+    } catch (error) {
+      console.error('Failed to delete notification:', error);
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete notification' });
+    }
+  };
+
+  const deleteAllReadNotifications = async () => {
+    try {
+      await apiClient.deleteAllReadNotifications();
+      setNotifications(prev => prev.filter(n => !n.read));
+      toast({ title: 'Success', description: 'All read notifications deleted' });
+    } catch (error) {
+      console.error('Failed to delete all read notifications:', error);
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete notifications' });
     }
   };
 
@@ -763,253 +936,241 @@ export function AppProvider({ children }: { children: ReactNode }) {
     meetingData: Omit<Meeting, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'jitsiRoomName'>,
     participantIds: string[]
   ): Promise<Meeting> => {
-    if (!user) throw new Error('User not authenticated');
+    if (!user || !profile) throw new Error('User not authenticated');
 
-    const jitsiRoomName = generateJitsiRoomName(meetingData.title);
+    // Ensure we have a backend token
+    const existingToken = localStorage.getItem('auth_token');
+    if (!existingToken) {
+      try {
+        await apiClient.syncSupabaseUser(user.id, user.email || profile.email, profile.name);
+      } catch (error) {
+        console.error('Failed to sync Supabase user to backend:', error);
+        throw new Error('Failed to authenticate with backend');
+      }
+    }
 
-    const { data: meetingData_res, error: meetingError } = await supabase
-      .from('meetings')
-      .insert({
+    try {
+      const result: any = await apiClient.createMeeting({
         title: meetingData.title,
-        objective: meetingData.objective || null,
+        objective: meetingData.objective,
         scheduled_at: meetingData.scheduledAt.toISOString(),
         expected_duration_minutes: meetingData.expectedDurationMinutes,
-        status: 'scheduled',
-        organizer_id: user.id,
-        project_id: meetingData.projectId || null,
-        jitsi_room_name: jitsiRoomName,
-        jitsi_server_url: meetingData.jitsiServerUrl || null
-      })
-      .select()
-      .single();
+        project_id: meetingData.projectId || undefined, // Only send if defined
+        jitsi_server_url: meetingData.jitsiServerUrl,
+        participant_ids: participantIds
+      });
 
-    if (meetingError) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to create meeting' });
-      throw meetingError;
+      const newMeeting: Meeting = {
+        id: result.id,
+        title: result.title,
+        objective: result.objective || undefined,
+        scheduledAt: new Date(result.scheduled_at),
+        expectedDurationMinutes: result.expected_duration_minutes,
+        status: result.status as MeetingStatus,
+        organizerId: result.organizer_id,
+        projectId: result.project_id || undefined,
+        jitsiRoomName: result.jitsi_room_name,
+        jitsiServerUrl: result.jitsi_server_url || undefined,
+        createdAt: new Date(result.created_at),
+        updatedAt: new Date(result.updated_at)
+      };
+
+      setMeetings(prev => [newMeeting, ...prev]);
+      await fetchData(); // Refresh to get participants
+      await logActivity('created', 'meeting', newMeeting.id, newMeeting.title);
+      toast({ title: 'Success', description: 'Meeting created successfully' });
+      return newMeeting;
+    } catch (error: any) {
+      console.error('Failed to create meeting:', error);
+      console.error('Error details:', error.errorData || error);
+      const errorMessage = error.errorData?.details || error.errorData?.error || error.message || 'Failed to create meeting';
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: errorMessage
+      });
+      throw error;
     }
-
-    // Add participants
-    if (participantIds.length > 0) {
-      const participants = participantIds.map(userId => ({
-        meeting_id: meetingData_res.id,
-        user_id: userId,
-        is_required: false
-      }));
-
-      await supabase.from('meeting_participants').insert(participants);
-    }
-
-    const newMeeting: Meeting = {
-      id: meetingData_res.id,
-      title: meetingData_res.title,
-      objective: meetingData_res.objective || undefined,
-      scheduledAt: new Date(meetingData_res.scheduled_at),
-      expectedDurationMinutes: meetingData_res.expected_duration_minutes,
-      status: meetingData_res.status as MeetingStatus,
-      organizerId: meetingData_res.organizer_id,
-      projectId: meetingData_res.project_id || undefined,
-      jitsiRoomName: meetingData_res.jitsi_room_name,
-      jitsiServerUrl: meetingData_res.jitsi_server_url || undefined,
-      createdAt: new Date(meetingData_res.created_at),
-      updatedAt: new Date(meetingData_res.updated_at)
-    };
-
-    setMeetings(prev => [newMeeting, ...prev]);
-    await fetchData(); // Refresh to get participants
-    await logActivity('created', 'meeting', newMeeting.id, newMeeting.title);
-    toast({ title: 'Success', description: 'Meeting created successfully' });
-    return newMeeting;
   };
 
   const updateMeeting = async (meetingId: string, updates: Partial<Meeting>) => {
-    const dbUpdates: any = {};
-    if (updates.title !== undefined) dbUpdates.title = updates.title;
-    if (updates.objective !== undefined) dbUpdates.objective = updates.objective;
-    if (updates.scheduledAt !== undefined) dbUpdates.scheduled_at = updates.scheduledAt.toISOString();
-    if (updates.expectedDurationMinutes !== undefined) dbUpdates.expected_duration_minutes = updates.expectedDurationMinutes;
-    if (updates.status !== undefined) dbUpdates.status = updates.status;
-    if (updates.projectId !== undefined) dbUpdates.project_id = updates.projectId || null;
-    if (updates.whiteboardSnapshotId !== undefined) dbUpdates.whiteboard_snapshot_id = updates.whiteboardSnapshotId || null;
-    if (updates.startedAt !== undefined) dbUpdates.started_at = updates.startedAt ? updates.startedAt.toISOString() : null;
-    if (updates.endedAt !== undefined) dbUpdates.ended_at = updates.endedAt ? updates.endedAt.toISOString() : null;
+    try {
+      const dbUpdates: any = {};
+      if (updates.title !== undefined) dbUpdates.title = updates.title;
+      if (updates.objective !== undefined) dbUpdates.objective = updates.objective;
+      if (updates.scheduledAt !== undefined) dbUpdates.scheduled_at = updates.scheduledAt.toISOString();
+      if (updates.expectedDurationMinutes !== undefined) dbUpdates.expected_duration_minutes = updates.expectedDurationMinutes;
+      if (updates.status !== undefined) dbUpdates.status = updates.status;
+      if (updates.projectId !== undefined) dbUpdates.project_id = updates.projectId || null;
+      if (updates.whiteboardSnapshotId !== undefined) dbUpdates.whiteboard_snapshot_id = updates.whiteboardSnapshotId || null;
+      if (updates.startedAt !== undefined) dbUpdates.started_at = updates.startedAt ? updates.startedAt.toISOString() : null;
+      if (updates.endedAt !== undefined) dbUpdates.ended_at = updates.endedAt ? updates.endedAt.toISOString() : null;
 
-    const { error } = await supabase
-      .from('meetings')
-      .update(dbUpdates)
-      .eq('id', meetingId);
+      await apiClient.updateMeeting(meetingId, dbUpdates);
 
-    if (error) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to update meeting' });
-      return;
+      setMeetings(prev =>
+        prev.map(m => m.id === meetingId ? { ...m, ...updates, updatedAt: new Date() } : m)
+      );
+      await logActivity('updated', 'meeting', meetingId);
+    } catch (error: any) {
+      console.error('Failed to update meeting:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: error.message || 'Failed to update meeting' 
+      });
     }
-
-    setMeetings(prev =>
-      prev.map(m => m.id === meetingId ? { ...m, ...updates, updatedAt: new Date() } : m)
-    );
-    await logActivity('updated', 'meeting', meetingId);
   };
 
   const startMeeting = async (meetingId: string) => {
     const meeting = meetings.find(m => m.id === meetingId);
     if (!meeting) return;
 
-    await updateMeeting(meetingId, {
-      status: 'active',
-      startedAt: new Date()
-    });
-    await logActivity('started', 'meeting', meetingId, meeting.title);
-    toast({ title: 'Meeting started', description: 'The meeting is now active' });
+    try {
+      await apiClient.startMeeting(meetingId);
+      await updateMeeting(meetingId, {
+        status: 'active',
+        startedAt: new Date()
+      });
+      await logActivity('started', 'meeting', meetingId, meeting.title);
+      toast({ title: 'Meeting started', description: 'The meeting is now active' });
+    } catch (error: any) {
+      console.error('Failed to start meeting:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: error.message || 'Failed to start meeting' 
+      });
+    }
   };
 
   const finishMeeting = async (meetingId: string) => {
     const meeting = meetings.find(m => m.id === meetingId);
     if (!meeting) return;
 
-    await updateMeeting(meetingId, {
-      status: 'finished',
-      endedAt: new Date()
-    });
-    await logActivity('finished', 'meeting', meetingId, meeting.title);
-    toast({ title: 'Meeting finished', description: 'The meeting has been completed' });
+    try {
+      await apiClient.finishMeeting(meetingId);
+      await updateMeeting(meetingId, {
+        status: 'finished',
+        endedAt: new Date()
+      });
+      await logActivity('finished', 'meeting', meetingId, meeting.title);
+      toast({ title: 'Meeting finished', description: 'The meeting has been completed' });
+    } catch (error: any) {
+      console.error('Failed to finish meeting:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: error.message || 'Failed to finish meeting' 
+      });
+    }
   };
 
   const deleteMeeting = async (meetingId: string) => {
     const meeting = meetings.find(m => m.id === meetingId);
-    const { error } = await supabase
-      .from('meetings')
-      .delete()
-      .eq('id', meetingId);
-
-    if (error) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete meeting' });
-      return;
+    
+    try {
+      await apiClient.deleteMeeting(meetingId);
+      setMeetings(prev => prev.filter(m => m.id !== meetingId));
+      await logActivity('deleted', 'meeting', meetingId, meeting?.title);
+      toast({ title: 'Success', description: 'Meeting deleted successfully' });
+    } catch (error: any) {
+      console.error('Failed to delete meeting:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: error.message || 'Failed to delete meeting' 
+      });
     }
-
-    setMeetings(prev => prev.filter(m => m.id !== meetingId));
-    await logActivity('deleted', 'meeting', meetingId, meeting?.title);
-    toast({ title: 'Success', description: 'Meeting deleted successfully' });
   };
 
   const addMeetingNote = async (meetingId: string, content: string) => {
     if (!user) return;
 
-    const { data, error } = await supabase
-      .from('meeting_notes')
-      .insert({
-        meeting_id: meetingId,
-        user_id: user.id,
-        content
-      })
-      .select()
-      .single();
+    try {
+      const result: any = await apiClient.createMeetingNote(meetingId, content);
+      const newNote: MeetingNote = {
+        id: result.id,
+        meetingId: result.meeting_id,
+        userId: result.user_id,
+        content: result.content,
+        version: result.version,
+        createdAt: new Date(result.created_at),
+        updatedAt: new Date(result.updated_at)
+      };
 
-    if (error) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to add note' });
-      return;
+      setMeetingNotes(prev => [newNote, ...prev]);
+    } catch (error: any) {
+      console.error('Failed to add note:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: error.message || 'Failed to add note' 
+      });
     }
-
-    const newNote: MeetingNote = {
-      id: data.id,
-      meetingId: data.meeting_id,
-      userId: data.user_id,
-      content: data.content,
-      version: data.version,
-      createdAt: new Date(data.created_at),
-      updatedAt: new Date(data.updated_at)
-    };
-
-    setMeetingNotes(prev => [newNote, ...prev]);
   };
 
   const updateMeetingNote = async (noteId: string, content: string) => {
-    const { error } = await supabase
-      .from('meeting_notes')
-      .update({ content })
-      .eq('id', noteId);
-
-    if (error) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to update note' });
-      return;
+    try {
+      await apiClient.updateMeetingNote(noteId, content);
+      setMeetingNotes(prev =>
+        prev.map(n => n.id === noteId ? { ...n, content, updatedAt: new Date() } : n)
+      );
+    } catch (error: any) {
+      console.error('Failed to update note:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: error.message || 'Failed to update note' 
+      });
     }
-
-    setMeetingNotes(prev =>
-      prev.map(n => n.id === noteId ? { ...n, content, updatedAt: new Date() } : n)
-    );
   };
 
   const uploadMeetingDocument = async (meetingId: string, file: File, documentName: string) => {
     if (!user) return;
 
-    const fileExt = file.name.split('.').pop();
-    const fileName = `${meetingId}/${Date.now()}.${fileExt}`;
-    const filePath = `meeting-documents/${fileName}`;
+    try {
+      const result: any = await apiClient.uploadMeetingDocument(meetingId, file, documentName);
+      const newDoc: MeetingDocument = {
+        id: result.id,
+        meetingId: result.meeting_id,
+        userId: result.user_id,
+        documentName: result.document_name,
+        originalFileName: result.original_file_name,
+        filePath: result.file_path,
+        fileSize: result.file_size,
+        fileType: result.file_type,
+        uploadedAt: new Date(result.uploaded_at)
+      };
 
-    // Upload file to Supabase storage (assuming you have a storage bucket)
-    // For now, we'll store the file path and handle upload separately
-    const { data: uploadData, error: uploadError } = await supabase.storage
-      .from('meeting-documents')
-      .upload(filePath, file);
-
-    if (uploadError) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to upload document' });
-      return;
+      setMeetingDocuments(prev => [newDoc, ...prev]);
+      toast({ title: 'Success', description: 'Document uploaded successfully' });
+    } catch (error: any) {
+      console.error('Failed to upload document:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: error.message || 'Failed to upload document' 
+      });
     }
-
-    const { data: { publicUrl } } = supabase.storage
-      .from('meeting-documents')
-      .getPublicUrl(filePath);
-
-    const { data, error } = await supabase
-      .from('meeting_documents')
-      .insert({
-        meeting_id: meetingId,
-        user_id: user.id,
-        document_name: documentName,
-        original_file_name: file.name,
-        file_path: publicUrl,
-        file_size: file.size,
-        file_type: file.type
-      })
-      .select()
-      .single();
-
-    if (error) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to save document record' });
-      return;
-    }
-
-    const newDoc: MeetingDocument = {
-      id: data.id,
-      meetingId: data.meeting_id,
-      userId: data.user_id,
-      documentName: data.document_name,
-      originalFileName: data.original_file_name,
-      filePath: data.file_path,
-      fileSize: data.file_size,
-      fileType: data.file_type,
-      uploadedAt: new Date(data.uploaded_at)
-    };
-
-    setMeetingDocuments(prev => [newDoc, ...prev]);
-    toast({ title: 'Success', description: 'Document uploaded successfully' });
   };
 
   const deleteMeetingDocument = async (documentId: string) => {
     const doc = meetingDocuments.find(d => d.id === documentId);
     if (!doc) return;
 
-    const { error } = await supabase
-      .from('meeting_documents')
-      .delete()
-      .eq('id', documentId);
-
-    if (error) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete document' });
-      return;
+    try {
+      await apiClient.deleteMeetingDocument(documentId);
+      setMeetingDocuments(prev => prev.filter(d => d.id !== documentId));
+      toast({ title: 'Success', description: 'Document deleted successfully' });
+    } catch (error: any) {
+      console.error('Failed to delete document:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: error.message || 'Failed to delete document' 
+      });
     }
-
-    setMeetingDocuments(prev => prev.filter(d => d.id !== documentId));
-    toast({ title: 'Success', description: 'Document deleted successfully' });
   };
 
   const getMeetingById = (meetingId: string): Meeting | undefined => {
@@ -1046,6 +1207,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         addNotification,
         markNotificationRead,
         markAllNotificationsRead,
+        deleteNotification,
+        deleteAllReadNotifications,
         unreadNotificationCount,
         filteredTasks,
         filteredMilestones,

@@ -1,8 +1,8 @@
 import { Button } from '@/components/ui/button';
-import { LayoutList, LayoutGrid, Columns3, Calendar } from 'lucide-react';
+import { LayoutList, LayoutGrid, Columns3, Calendar, BarChart3, Activity } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export type ViewMode = 'list' | 'grid' | 'kanban' | 'calendar';
+export type ViewMode = 'list' | 'grid' | 'kanban' | 'calendar' | 'gantt' | 'timeline';
 
 interface ViewToggleProps {
   view: ViewMode;
@@ -15,6 +15,8 @@ export function ViewToggle({ view, onViewChange }: ViewToggleProps) {
     { id: 'grid' as ViewMode, icon: LayoutGrid, label: 'Grid' },
     { id: 'kanban' as ViewMode, icon: Columns3, label: 'Kanban' },
     { id: 'calendar' as ViewMode, icon: Calendar, label: 'Calendar' },
+    { id: 'gantt' as ViewMode, icon: BarChart3, label: 'Gantt' },
+    { id: 'timeline' as ViewMode, icon: Activity, label: 'Timeline' },
   ];
 
   return (

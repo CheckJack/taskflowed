@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { DragDropContext, DropResult } from '@hello-pangea/dnd';
 import { useApp, Task } from '@/context/AppContext';
 import { MilestoneCard } from '@/components/MilestoneCard';
 import { CreateMilestoneDialog } from '@/components/CreateMilestoneDialog';
@@ -10,17 +11,24 @@ import { TaskFilters, TaskFiltersState } from '@/components/TaskFilters';
 import { ViewToggle, ViewMode } from '@/components/ViewToggle';
 import { KanbanBoard } from '@/components/KanbanBoard';
 import { CalendarView } from '@/components/CalendarView';
+import { GanttChartView } from '@/components/GanttChartView';
+import { TimelineView } from '@/components/TimelineView';
 import { TaskCard } from '@/components/TaskCard';
+import { BulkTaskOperations } from '@/components/BulkTaskOperations';
 import { Button } from '@/components/ui/button';
 import { Plus, FolderKanban, FolderOpen, Key, DollarSign } from 'lucide-react';
+import { api } from '@/lib/api';
+import { useToast } from '@/hooks/use-toast';
 
 export function ProjectView() {
-  const { selectedProjectId, projects, milestones, tasks, filteredTasks, users } = useApp();
+  const { selectedProjectId, projects, milestones, tasks, filteredTasks, users, updateTask, reorderTasks } = useApp();
+  const { toast } = useToast();
   const [showCreateMilestone, setShowCreateMilestone] = useState(false);
   const [showResources, setShowResources] = useState(false);
   const [showCredentials, setShowCredentials] = useState(false);
   const [showBudget, setShowBudget] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [selectedTasks, setSelectedTasks] = useState<string[]>([]);
   const [filters, setFilters] = useState<TaskFiltersState>({
     status: 'all',
     priority: 'all',
@@ -102,6 +110,59 @@ export function ProjectView() {
     return projectTasks.filter(t => t.milestoneId === milestoneId);
   };
 
+  // Handle drag and drop between milestones
+  const handleDragEnd = async (result: DropResult) => {
+    if (!result.destination) return;
+
+    const taskId = result.draggableId;
+    const sourceDroppableId = result.source.droppableId;
+    const destDroppableId = result.destination.droppableId;
+
+    // Extract milestone IDs from droppable IDs (format: "milestone-{id}")
+    const sourceMilestoneId = sourceDroppableId.replace('milestone-', '');
+    const destMilestoneId = destDroppableId.replace('milestone-', '');
+
+    const task = projectTasks.find(t => t.id === taskId);
+    if (!task) return;
+
+    // If dropped in a different milestone, update milestone_id
+    if (sourceMilestoneId !== destMilestoneId) {
+      try {
+        await api.updateTask(taskId, { milestone_id: destMilestoneId });
+        await updateTask(taskId, { milestoneId: destMilestoneId });
+        toast({
+          title: 'Success',
+          description: 'Task moved to milestone',
+        });
+      } catch (error: any) {
+        toast({
+          variant: 'destructive',
+          title: 'Error',
+          description: error.message || 'Failed to move task',
+        });
+        return;
+      }
+    }
+
+    // Reorder tasks within the destination milestone
+    const destMilestoneTasks = getFilteredMilestoneTasks(destMilestoneId);
+    const sortedDestTasks = [...destMilestoneTasks].sort((a, b) => a.order - b.order);
+    
+    // If task was moved from another milestone, add it to the sorted list
+    if (sourceMilestoneId !== destMilestoneId) {
+      const taskWithNewMilestone = { ...task, milestoneId: destMilestoneId };
+      sortedDestTasks.splice(result.destination.index, 0, taskWithNewMilestone);
+    }
+
+    await reorderTasks(
+      taskId,
+      task.status,
+      result.source.index,
+      result.destination.index,
+      sortedDestTasks.filter(t => t.id !== taskId || sourceMilestoneId === destMilestoneId)
+    );
+  };
+
   return (
     <motion.div
       variants={containerVariants}
@@ -154,37 +215,58 @@ export function ProjectView() {
         <ViewToggle view={viewMode} onViewChange={setViewMode} />
       </motion.div>
 
+      {/* Bulk Operations */}
+      {viewMode === 'list' && selectedTasks.length > 0 && (
+        <motion.div variants={itemVariants}>
+          <BulkTaskOperations
+            selectedTasks={selectedTasks}
+            onSelectionChange={setSelectedTasks}
+            tasks={projectTasks}
+          />
+        </motion.div>
+      )}
+
       {/* Content based on view mode */}
       <motion.div variants={itemVariants}>
         {viewMode === 'list' && (
-          <div className="space-y-4">
-            {projectMilestones.length === 0 ? (
-              <div className="bg-card border border-border border-dashed rounded-xl p-12 text-center">
-                <div className="w-16 h-16 rounded-full bg-secondary flex items-center justify-center mx-auto mb-4">
-                  <Plus className="w-8 h-8 text-muted-foreground" />
+          <DragDropContext onDragEnd={handleDragEnd}>
+            <div className="space-y-4">
+              {projectMilestones.length === 0 ? (
+                <div className="bg-card border border-border border-dashed rounded-xl p-12 text-center">
+                  <div className="w-16 h-16 rounded-full bg-secondary flex items-center justify-center mx-auto mb-4">
+                    <Plus className="w-8 h-8 text-muted-foreground" />
+                  </div>
+                  <h3 className="text-lg font-semibold text-foreground mb-2">No milestones yet</h3>
+                  <p className="text-muted-foreground mb-4">
+                    Create your first milestone to start organizing tasks
+                  </p>
+                  <Button onClick={() => setShowCreateMilestone(true)}>
+                    <Plus className="w-4 h-4 mr-2" />
+                    Create First Milestone
+                  </Button>
                 </div>
-                <h3 className="text-lg font-semibold text-foreground mb-2">No milestones yet</h3>
-                <p className="text-muted-foreground mb-4">
-                  Create your first milestone to start organizing tasks
-                </p>
-                <Button onClick={() => setShowCreateMilestone(true)}>
-                  <Plus className="w-4 h-4 mr-2" />
-                  Create First Milestone
-                </Button>
-              </div>
-            ) : (
-              projectMilestones.map((milestone) => {
-                const milestoneTasks = getFilteredMilestoneTasks(milestone.id);
-                return (
-                  <MilestoneCard
-                    key={milestone.id}
-                    milestone={milestone}
-                    tasks={milestoneTasks}
-                  />
-                );
-              })
-            )}
-          </div>
+              ) : (
+                projectMilestones.map((milestone) => {
+                  const milestoneTasks = getFilteredMilestoneTasks(milestone.id);
+                  return (
+                    <MilestoneCard
+                      key={milestone.id}
+                      milestone={milestone}
+                      tasks={milestoneTasks}
+                      selectedTasks={selectedTasks}
+                      onTaskSelect={(taskId, isSelected) => {
+                        if (isSelected) {
+                          setSelectedTasks(prev => [...prev, taskId]);
+                        } else {
+                          setSelectedTasks(prev => prev.filter(id => id !== taskId));
+                        }
+                      }}
+                    />
+                  );
+                })
+              )}
+            </div>
+          </DragDropContext>
         )}
 
         {viewMode === 'grid' && (
@@ -206,6 +288,15 @@ export function ProjectView() {
         {viewMode === 'kanban' && <KanbanBoard tasks={projectTasks} />}
 
         {viewMode === 'calendar' && <CalendarView tasks={projectTasks} />}
+
+        {viewMode === 'gantt' && <GanttChartView tasks={projectTasks} />}
+
+        {viewMode === 'timeline' && (
+          <TimelineView 
+            tasks={projectTasks} 
+            milestones={projectMilestones}
+          />
+        )}
       </motion.div>
 
       <CreateMilestoneDialog

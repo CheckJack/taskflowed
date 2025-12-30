@@ -13,9 +13,42 @@ serve(async (req) => {
   }
 
   try {
+    // Get Supabase URL - try multiple sources
+    let supabaseUrl = Deno.env.get('SUPABASE_URL') || 
+                     Deno.env.get('SUPABASE_PROJECT_URL') ||
+                     req.headers.get('x-supabase-url') || '';
+    
+    // If still not found, try to extract from request URL
+    if (!supabaseUrl && req.url) {
+      const url = new URL(req.url);
+      // Extract project ref from URL: https://<project-ref>.supabase.co
+      const hostname = url.hostname;
+      if (hostname.includes('.supabase.co')) {
+        supabaseUrl = `https://${hostname.split('.')[0]}.supabase.co`;
+      }
+    }
+    
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+
+    if (!supabaseUrl) {
+      console.error('Missing SUPABASE_URL');
+      return new Response(
+        JSON.stringify({ error: 'Server configuration error: SUPABASE_URL not set' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (!serviceRoleKey) {
+      console.error('Missing SUPABASE_SERVICE_ROLE_KEY');
+      return new Response(
+        JSON.stringify({ error: 'Server configuration error: SUPABASE_SERVICE_ROLE_KEY not set. Please set this as a secret in your Supabase project.' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const supabaseAdmin = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+      supabaseUrl,
+      serviceRoleKey,
       {
         auth: {
           autoRefreshToken: false,
@@ -59,8 +92,9 @@ serve(async (req) => {
     );
   } catch (error) {
     console.error('Unexpected error:', error);
+    const errorMessage = error instanceof Error ? error.message : 'Internal server error';
     return new Response(
-      JSON.stringify({ error: 'Internal server error' }),
+      JSON.stringify({ error: errorMessage, details: error instanceof Error ? error.stack : undefined }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

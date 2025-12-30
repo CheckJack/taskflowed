@@ -12,6 +12,21 @@ dist
 dist-ssr
 *.local
 
+# Environment variables - CRITICAL: Never commit these
+.env
+.env.local
+.env.production
+.env.development
+.env.production.local
+.env.development.local
+backend/.env
+backend/.env.local
+backend/.env.production
+
+# Uploads (keep directory structure but ignore files)
+backend/uploads/*
+!backend/uploads/.gitkeep
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

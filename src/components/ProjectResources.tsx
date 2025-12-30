@@ -1,26 +1,68 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { useApp } from '@/context/AppContext';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { FilePreview } from '@/components/FilePreview';
-import { 
-  ArrowLeft, 
-  Upload, 
-  Download, 
-  Trash2, 
-  File, 
-  FileImage, 
-  FileVideo, 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  ArrowLeft,
+  Upload,
+  Download,
+  Trash2,
+  File,
+  FileImage,
+  FileVideo,
   FileAudio,
   FileText,
   Loader2,
   FolderOpen,
-  Eye
+  Eye,
+  Search,
+  FolderPlus,
+  MoreVertical,
+  MessageSquare,
+  Share2,
+  History,
+  Tag,
+  Settings,
+  X,
+  Plus,
+  Clock,
+  Users,
+  ChevronRight,
+  ChevronDown,
+  Info,
+  Hash,
 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Badge } from '@/components/ui/badge';
 
 interface ProjectResource {
   id: string;
@@ -31,6 +73,59 @@ interface ProjectResource {
   file_size: number;
   file_type: string;
   created_at: string;
+  updated_at?: string;
+  description?: string;
+  tags?: string[];
+  metadata?: any;
+  download_count?: number;
+  parent_folder_id?: string;
+  folder_name?: string;
+  user_name?: string;
+  version_count?: number;
+}
+
+interface ProjectResourceFolder {
+  id: string;
+  project_id: string;
+  name: string;
+  parent_folder_id?: string;
+  user_id: string;
+  created_at: string;
+}
+
+interface ProjectResourceVersion {
+  id: string;
+  resource_id: string;
+  version_number: number;
+  file_path: string;
+  file_size: number;
+  change_description?: string;
+  created_by: string;
+  created_at: string;
+  created_by_name?: string;
+}
+
+interface ProjectResourceComment {
+  id: string;
+  resource_id: string;
+  user_id: string;
+  content: string;
+  parent_comment_id?: string;
+  created_at: string;
+  updated_at: string;
+  user_name?: string;
+  user_avatar?: string;
+  replies?: ProjectResourceComment[];
+}
+
+interface ProjectResourcePermission {
+  id: string;
+  resource_id: string;
+  user_id: string;
+  permission_type: 'view' | 'download' | 'edit' | 'delete';
+  expires_at?: string;
+  user_name?: string;
+  user_email?: string;
 }
 
 interface ProjectResourcesProps {
@@ -43,22 +138,47 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
   const { user } = useAuth();
   const { toast } = useToast();
   const [resources, setResources] = useState<ProjectResource[]>([]);
+  const [folders, setFolders] = useState<ProjectResourceFolder[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [previewResource, setPreviewResource] = useState<ProjectResource | null>(null);
+  const [selectedResource, setSelectedResource] = useState<ProjectResource | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [currentFolder, setCurrentFolder] = useState<string | null>(null);
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
+  
+  // Dialog states
+  const [showUploadDialog, setShowUploadDialog] = useState(false);
+  const [showFolderDialog, setShowFolderDialog] = useState(false);
+  const [showVersionsDialog, setShowVersionsDialog] = useState(false);
+  const [showPermissionsDialog, setShowPermissionsDialog] = useState(false);
+  const [showCommentsDialog, setShowCommentsDialog] = useState(false);
+  const [showMetadataDialog, setShowMetadataDialog] = useState(false);
+  
+  // Data states
+  const [versions, setVersions] = useState<ProjectResourceVersion[]>([]);
+  const [comments, setComments] = useState<ProjectResourceComment[]>([]);
+  const [permissions, setPermissions] = useState<ProjectResourcePermission[]>([]);
+  
+  // Form states
+  const [newFolderName, setNewFolderName] = useState('');
+  const [newFolderParent, setNewFolderParent] = useState<string | null>(null);
+  const [uploadDescription, setUploadDescription] = useState('');
+  const [uploadTags, setUploadTags] = useState('');
+  const [newComment, setNewComment] = useState('');
+  const [replyToComment, setReplyToComment] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState('created_at_desc');
 
   const project = projects.find(p => p.id === projectId);
 
   const fetchResources = useCallback(async () => {
     try {
-      const { data, error } = await supabase
-        .from('project_resources')
-        .select('*')
-        .eq('project_id', projectId)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setResources(data || []);
+      const data = await api.getProjectResources(projectId, {
+        search: searchQuery || undefined,
+        folder_id: currentFolder || undefined,
+        sort: sortBy,
+      });
+      setResources(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error('Error fetching resources:', error);
       toast({
@@ -69,11 +189,22 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
     } finally {
       setLoading(false);
     }
-  }, [projectId, toast]);
+  }, [projectId, searchQuery, currentFolder, sortBy, toast]);
+
+  const fetchFolders = useCallback(async () => {
+    try {
+      const data = await api.getProjectResourceFolders(projectId, null);
+      setFolders(Array.isArray(data) ? data : []);
+    } catch (error) {
+      console.error('Error fetching folders:', error);
+    }
+  }, [projectId]);
 
   useEffect(() => {
+    setLoading(true);
     fetchResources();
-  }, [fetchResources]);
+    fetchFolders();
+  }, [fetchResources, fetchFolders]);
 
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files;
@@ -83,27 +214,12 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
 
     try {
       for (const file of Array.from(files)) {
-        const fileExt = file.name.split('.').pop();
-        const fileName = `${projectId}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from('project-resources')
-          .upload(fileName, file);
-
-        if (uploadError) throw uploadError;
-
-        const { error: insertError } = await supabase
-          .from('project_resources')
-          .insert({
-            project_id: projectId,
-            user_id: user.id,
-            file_name: file.name,
-            file_path: fileName,
-            file_size: file.size,
-            file_type: file.type,
-          });
-
-        if (insertError) throw insertError;
+        const tagsArray = uploadTags ? uploadTags.split(',').map(t => t.trim()) : [];
+        await api.uploadProjectResource(projectId, file, {
+          folder_id: currentFolder || undefined,
+          description: uploadDescription || undefined,
+          tags: tagsArray.length > 0 ? tagsArray : undefined,
+        });
       }
 
       toast({
@@ -111,12 +227,15 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
         description: `${files.length} file(s) uploaded successfully`,
       });
 
+      setUploadDescription('');
+      setUploadTags('');
+      setShowUploadDialog(false);
       fetchResources();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error uploading file:', error);
       toast({
         title: "Error",
-        description: "Failed to upload file",
+        description: error.message || "Failed to upload file",
         variant: "destructive",
       });
     } finally {
@@ -125,27 +244,15 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
     }
   };
 
-  const handleDownload = async (resource: ProjectResource) => {
+  const handleDownload = async (resource: ProjectResource, versionId?: string) => {
     try {
-      const { data, error } = await supabase.storage
-        .from('project-resources')
-        .download(resource.file_path);
-
-      if (error) throw error;
-
-      const url = URL.createObjectURL(data);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = resource.file_name;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (error) {
+      await api.downloadProjectResource(resource.id, versionId);
+      fetchResources();
+    } catch (error: any) {
       console.error('Error downloading file:', error);
       toast({
         title: "Error",
-        description: "Failed to download file",
+        description: error.message || "Failed to download file",
         variant: "destructive",
       });
     }
@@ -162,30 +269,156 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
     }
 
     try {
-      const { error: storageError } = await supabase.storage
-        .from('project-resources')
-        .remove([resource.file_path]);
-
-      if (storageError) throw storageError;
-
-      const { error: dbError } = await supabase
-        .from('project_resources')
-        .delete()
-        .eq('id', resource.id);
-
-      if (dbError) throw dbError;
-
+      await api.deleteProjectResource(resource.id);
       toast({
         title: "Success",
         description: "File deleted successfully",
       });
-
       fetchResources();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error deleting file:', error);
       toast({
         title: "Error",
-        description: "Failed to delete file",
+        description: error.message || "Failed to delete file",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleCreateFolder = async () => {
+    if (!newFolderName.trim()) return;
+
+    try {
+      await api.createProjectResourceFolder(projectId, {
+        name: newFolderName,
+        parent_folder_id: newFolderParent || null,
+      });
+      toast({
+        title: "Success",
+        description: "Folder created successfully",
+      });
+      setNewFolderName('');
+      setNewFolderParent(null);
+      setShowFolderDialog(false);
+      fetchFolders();
+    } catch (error: any) {
+      console.error('Error creating folder:', error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to create folder",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleDeleteFolder = async (folderId: string) => {
+    try {
+      await api.deleteProjectResourceFolder(folderId);
+      toast({
+        title: "Success",
+        description: "Folder deleted successfully",
+      });
+      if (currentFolder === folderId) {
+        setCurrentFolder(null);
+      }
+      fetchFolders();
+      fetchResources();
+    } catch (error: any) {
+      console.error('Error deleting folder:', error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to delete folder",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleLoadVersions = async (resourceId: string) => {
+    try {
+      const data = await api.getProjectResourceVersions(resourceId);
+      setVersions(Array.isArray(data) ? data : []);
+      setShowVersionsDialog(true);
+    } catch (error: any) {
+      console.error('Error loading versions:', error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to load versions",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleLoadComments = async (resourceId: string) => {
+    try {
+      const data = await api.getProjectResourceComments(resourceId);
+      setComments(Array.isArray(data) ? data : []);
+      setShowCommentsDialog(true);
+    } catch (error: any) {
+      console.error('Error loading comments:', error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to load comments",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleLoadPermissions = async (resourceId: string) => {
+    try {
+      const data = await api.getProjectResourcePermissions(resourceId);
+      setPermissions(Array.isArray(data) ? data : []);
+      setShowPermissionsDialog(true);
+    } catch (error: any) {
+      console.error('Error loading permissions:', error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to load permissions",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleAddComment = async () => {
+    if (!selectedResource || !newComment.trim()) return;
+
+    try {
+      await api.createProjectResourceComment(selectedResource.id, {
+        content: newComment,
+        parent_comment_id: replyToComment || undefined,
+      });
+      toast({
+        title: "Success",
+        description: "Comment added successfully",
+      });
+      setNewComment('');
+      setReplyToComment(null);
+      handleLoadComments(selectedResource.id);
+    } catch (error: any) {
+      console.error('Error adding comment:', error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to add comment",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleRestoreVersion = async (versionId: string) => {
+    if (!selectedResource) return;
+
+    try {
+      await api.restoreProjectResourceVersion(selectedResource.id, versionId);
+      toast({
+        title: "Success",
+        description: "Version restored successfully",
+      });
+      handleLoadVersions(selectedResource.id);
+      fetchResources();
+    } catch (error: any) {
+      console.error('Error restoring version:', error);
+      toast({
+        title: "Error",
+        description: error.message || "Failed to restore version",
         variant: "destructive",
       });
     }
@@ -220,6 +453,39 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
     show: { opacity: 1, y: 0 },
   };
 
+  const renderFolders = () => {
+    const rootFolders = folders.filter(f => !f.parent_folder_id);
+    
+    return (
+      <div className="space-y-1 mb-4">
+        {rootFolders.map(folder => (
+          <div key={folder.id} className="flex items-center gap-2 p-2 hover:bg-secondary/50 rounded cursor-pointer">
+            <FolderOpen className="w-4 h-4 text-muted-foreground" />
+            <span 
+              className="flex-1 text-sm"
+              onClick={() => setCurrentFolder(folder.id)}
+            >
+              {folder.name}
+            </span>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="h-6 w-6 p-0">
+                  <MoreVertical className="w-3 h-3" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem onClick={() => handleDeleteFolder(folder.id)}>
+                  <Trash2 className="w-4 h-4 mr-2" />
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
   return (
     <motion.div
       variants={containerVariants}
@@ -238,27 +504,65 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
             <p className="text-muted-foreground">{project?.name}</p>
           </div>
         </div>
-        <div>
-          <input
-            type="file"
-            id="file-upload"
-            className="hidden"
-            multiple
-            onChange={handleUpload}
-            disabled={uploading}
-          />
-          <Button asChild disabled={uploading}>
-            <label htmlFor="file-upload" className="cursor-pointer">
-              {uploading ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              ) : (
-                <Upload className="w-4 h-4 mr-2" />
-              )}
-              Upload Files
-            </label>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => setShowFolderDialog(true)}>
+            <FolderPlus className="w-4 h-4 mr-2" />
+            New Folder
+          </Button>
+          <Button onClick={() => setShowUploadDialog(true)} disabled={uploading}>
+            {uploading ? (
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            ) : (
+              <Upload className="w-4 h-4 mr-2" />
+            )}
+            Upload Files
           </Button>
         </div>
       </motion.div>
+
+      {/* Search and Filters */}
+      <motion.div variants={itemVariants} className="flex items-center gap-4">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            placeholder="Search files..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-10"
+          />
+        </div>
+        <Select value={sortBy} onValueChange={setSortBy}>
+          <SelectTrigger className="w-[180px]">
+            <SelectValue placeholder="Sort by" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="created_at_desc">Newest First</SelectItem>
+            <SelectItem value="created_at_asc">Oldest First</SelectItem>
+            <SelectItem value="file_name_asc">Name A-Z</SelectItem>
+            <SelectItem value="file_name_desc">Name Z-A</SelectItem>
+            <SelectItem value="file_size_desc">Largest First</SelectItem>
+            <SelectItem value="download_count_desc">Most Downloaded</SelectItem>
+          </SelectContent>
+        </Select>
+        {currentFolder && (
+          <Button variant="outline" onClick={() => setCurrentFolder(null)}>
+            <X className="w-4 h-4 mr-2" />
+            Clear Folder
+          </Button>
+        )}
+      </motion.div>
+
+      {/* Folders Sidebar */}
+      {folders.length > 0 && (
+        <motion.div variants={itemVariants}>
+          <Card>
+            <CardContent className="p-4">
+              <h3 className="font-semibold mb-3">Folders</h3>
+              {renderFolders()}
+            </CardContent>
+          </Card>
+        </motion.div>
+      )}
 
       {/* Resources Grid */}
       {loading ? (
@@ -274,17 +578,15 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
               <p className="text-muted-foreground mb-4 text-center">
                 Upload files, images, and documents to share with your team
               </p>
-              <Button asChild>
-                <label htmlFor="file-upload" className="cursor-pointer">
-                  <Upload className="w-4 h-4 mr-2" />
-                  Upload First File
-                </label>
+              <Button onClick={() => setShowUploadDialog(true)}>
+                <Upload className="w-4 h-4 mr-2" />
+                Upload First File
               </Button>
             </CardContent>
           </Card>
         </motion.div>
       ) : (
-        <motion.div 
+        <motion.div
           variants={containerVariants}
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
         >
@@ -307,9 +609,35 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
                         <p className="text-sm text-muted-foreground">
                           {formatFileSize(resource.file_size)}
                         </p>
-                        <p className="text-xs text-muted-foreground">
-                          {new Date(resource.created_at).toLocaleDateString()}
-                        </p>
+                        {resource.description && (
+                          <p className="text-xs text-muted-foreground mt-1 truncate">
+                            {resource.description}
+                          </p>
+                        )}
+                        {resource.tags && resource.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {resource.tags.slice(0, 3).map((tag, idx) => (
+                              <Badge key={idx} variant="secondary" className="text-xs">
+                                {tag}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                        <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                          <span>{new Date(resource.created_at).toLocaleDateString()}</span>
+                          {resource.download_count !== undefined && resource.download_count > 0 && (
+                            <span className="flex items-center gap-1">
+                              <Download className="w-3 h-3" />
+                              {resource.download_count}
+                            </span>
+                          )}
+                          {resource.version_count && resource.version_count > 1 && (
+                            <span className="flex items-center gap-1">
+                              <History className="w-3 h-3" />
+                              {resource.version_count}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                     <div className="flex gap-2 mt-3">
@@ -329,16 +657,57 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
                         <Download className="w-4 h-4 mr-1" />
                         Download
                       </Button>
-                      {isOwner && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="text-destructive hover:text-destructive"
-                          onClick={() => handleDelete(resource)}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      )}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="outline" size="sm">
+                            <MoreVertical className="w-4 h-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent>
+                          <DropdownMenuItem onClick={() => {
+                            setSelectedResource(resource);
+                            handleLoadVersions(resource.id);
+                          }}>
+                            <History className="w-4 h-4 mr-2" />
+                            Versions ({resource.version_count || 1})
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => {
+                            setSelectedResource(resource);
+                            handleLoadComments(resource.id);
+                          }}>
+                            <MessageSquare className="w-4 h-4 mr-2" />
+                            Comments
+                          </DropdownMenuItem>
+                          {isOwner && (
+                            <>
+                              <DropdownMenuItem onClick={() => {
+                                setSelectedResource(resource);
+                                handleLoadPermissions(resource.id);
+                              }}>
+                                <Share2 className="w-4 h-4 mr-2" />
+                                Sharing
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => {
+                                setSelectedResource(resource);
+                                setShowMetadataDialog(true);
+                              }}>
+                                <Settings className="w-4 h-4 mr-2" />
+                                Edit Metadata
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                          <DropdownMenuSeparator />
+                          {isOwner && (
+                            <DropdownMenuItem
+                              className="text-destructive"
+                              onClick={() => handleDelete(resource)}
+                            >
+                              <Trash2 className="w-4 h-4 mr-2" />
+                              Delete
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </CardContent>
                 </Card>
@@ -347,6 +716,325 @@ export function ProjectResources({ projectId, onBack }: ProjectResourcesProps) {
           })}
         </motion.div>
       )}
+
+      {/* Upload Dialog */}
+      <Dialog open={showUploadDialog} onOpenChange={setShowUploadDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Upload Files</DialogTitle>
+            <DialogDescription>
+              Select files to upload to this project
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label>Files</Label>
+              <Input
+                type="file"
+                multiple
+                onChange={handleUpload}
+                disabled={uploading}
+              />
+            </div>
+            <div>
+              <Label>Description (optional)</Label>
+              <Textarea
+                value={uploadDescription}
+                onChange={(e) => setUploadDescription(e.target.value)}
+                placeholder="Add a description..."
+                disabled={uploading}
+              />
+            </div>
+            <div>
+              <Label>Tags (optional, comma-separated)</Label>
+              <Input
+                value={uploadTags}
+                onChange={(e) => setUploadTags(e.target.value)}
+                placeholder="tag1, tag2, tag3"
+                disabled={uploading}
+              />
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Folder Dialog */}
+      <Dialog open={showFolderDialog} onOpenChange={setShowFolderDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create Folder</DialogTitle>
+            <DialogDescription>
+              Create a new folder to organize your files
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label>Folder Name</Label>
+              <Input
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                placeholder="Enter folder name"
+              />
+            </div>
+            <div>
+              <Label>Parent Folder (optional)</Label>
+              <Select value={newFolderParent || ''} onValueChange={(v) => setNewFolderParent(v || null)}>
+                <SelectTrigger>
+                  <SelectValue placeholder="None (root)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">None (root)</SelectItem>
+                  {folders.map(folder => (
+                    <SelectItem key={folder.id} value={folder.id}>{folder.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowFolderDialog(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleCreateFolder} disabled={!newFolderName.trim()}>
+              Create
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Versions Dialog */}
+      <Dialog open={showVersionsDialog} onOpenChange={setShowVersionsDialog}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>File Versions</DialogTitle>
+            <DialogDescription>
+              View and manage versions of {selectedResource?.file_name}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 max-h-[400px] overflow-auto">
+            {versions.map(version => (
+              <Card key={version.id}>
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-medium">Version {version.version_number}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {new Date(version.created_at).toLocaleString()}
+                      </p>
+                      {version.change_description && (
+                        <p className="text-sm text-muted-foreground mt-1">
+                          {version.change_description}
+                        </p>
+                      )}
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {formatFileSize(version.file_size)}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => selectedResource && handleDownload(selectedResource, version.id)}
+                      >
+                        <Download className="w-4 h-4" />
+                      </Button>
+                      {version.version_number !== versions[0]?.version_number && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleRestoreVersion(version.id)}
+                        >
+                          Restore
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Comments Dialog */}
+      <Dialog open={showCommentsDialog} onOpenChange={setShowCommentsDialog}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Comments</DialogTitle>
+            <DialogDescription>
+              Comments on {selectedResource?.file_name}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 max-h-[400px] overflow-auto">
+            {comments.map(comment => (
+              <Card key={comment.id}>
+                <CardContent className="p-4">
+                  <div className="flex gap-3">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 mb-2">
+                        <span className="font-medium">{comment.user_name || 'Unknown'}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {new Date(comment.created_at).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-sm">{comment.content}</p>
+                      {comment.replies && comment.replies.length > 0 && (
+                        <div className="mt-2 ml-4 space-y-2 border-l-2 pl-4">
+                          {comment.replies.map(reply => (
+                            <div key={reply.id}>
+                              <div className="flex items-center gap-2 mb-1">
+                                <span className="font-medium text-sm">{reply.user_name || 'Unknown'}</span>
+                                <span className="text-xs text-muted-foreground">
+                                  {new Date(reply.created_at).toLocaleString()}
+                                </span>
+                              </div>
+                              <p className="text-sm">{reply.content}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="mt-2"
+                        onClick={() => setReplyToComment(comment.id)}
+                      >
+                        Reply
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+            <div className="space-y-2">
+              <Textarea
+                value={newComment}
+                onChange={(e) => setNewComment(e.target.value)}
+                placeholder={replyToComment ? "Write a reply..." : "Add a comment..."}
+              />
+              <Button onClick={handleAddComment} disabled={!newComment.trim()}>
+                {replyToComment ? 'Reply' : 'Comment'}
+              </Button>
+              {replyToComment && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setReplyToComment(null)}
+                >
+                  Cancel Reply
+                </Button>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Permissions Dialog */}
+      <Dialog open={showPermissionsDialog} onOpenChange={setShowPermissionsDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Sharing Permissions</DialogTitle>
+            <DialogDescription>
+              Manage who can access {selectedResource?.file_name}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 max-h-[400px] overflow-auto">
+            {permissions.map(permission => (
+              <Card key={permission.id}>
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-medium">{permission.user_name || permission.user_email}</p>
+                      <p className="text-sm text-muted-foreground capitalize">
+                        {permission.permission_type}
+                      </p>
+                      {permission.expires_at && (
+                        <p className="text-xs text-muted-foreground">
+                          Expires: {new Date(permission.expires_at).toLocaleString()}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={async () => {
+                        if (selectedResource) {
+                          await api.deleteProjectResourcePermission(selectedResource.id, permission.id);
+                          handleLoadPermissions(selectedResource.id);
+                        }
+                      }}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+            <Button className="w-full" variant="outline">
+              <Plus className="w-4 h-4 mr-2" />
+              Add Permission
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Metadata Dialog */}
+      <Dialog open={showMetadataDialog} onOpenChange={setShowMetadataDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Metadata</DialogTitle>
+            <DialogDescription>
+              Edit metadata for {selectedResource?.file_name}
+            </DialogDescription>
+          </DialogHeader>
+          {selectedResource && (
+            <div className="space-y-4">
+              <div>
+                <Label>Description</Label>
+                <Textarea
+                  defaultValue={selectedResource.description || ''}
+                  placeholder="Add a description..."
+                  id="metadata-description"
+                />
+              </div>
+              <div>
+                <Label>Tags (comma-separated)</Label>
+                <Input
+                  defaultValue={selectedResource.tags?.join(', ') || ''}
+                  placeholder="tag1, tag2, tag3"
+                  id="metadata-tags"
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowMetadataDialog(false)}>
+              Cancel
+            </Button>
+            <Button onClick={async () => {
+              if (selectedResource) {
+                const descriptionEl = document.getElementById('metadata-description') as HTMLTextAreaElement;
+                const tagsEl = document.getElementById('metadata-tags') as HTMLInputElement;
+                const tags = tagsEl.value ? tagsEl.value.split(',').map(t => t.trim()) : [];
+                
+                await api.updateProjectResource(selectedResource.id, {
+                  description: descriptionEl.value || undefined,
+                  tags: tags.length > 0 ? tags : undefined,
+                });
+                
+                toast({
+                  title: "Success",
+                  description: "Metadata updated successfully",
+                });
+                setShowMetadataDialog(false);
+                fetchResources();
+              }
+            }}>
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* File Preview Dialog */}
       <FilePreview

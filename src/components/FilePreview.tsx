@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -29,6 +29,8 @@ export function FilePreview({
   const [loading, setLoading] = useState(true);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [textContent, setTextContent] = useState<string>('');
+  const [textLoading, setTextLoading] = useState(false);
 
   useEffect(() => {
     if (open && filePath) {
@@ -41,18 +43,47 @@ export function FilePreview({
     };
   }, [open, filePath]);
 
+  useEffect(() => {
+    const isText = fileType.startsWith('text/') || fileType === 'application/json';
+    const isCode = fileType.includes('javascript') || fileType.includes('typescript') || 
+                   fileType.includes('xml') || fileType.includes('html') || 
+                   fileType.includes('css') || fileType.includes('json');
+    const isCSV = fileType === 'text/csv' || fileName.endsWith('.csv');
+
+    if ((isText || isCode || isCSV) && previewUrl && open) {
+      setTextLoading(true);
+      fetch(previewUrl)
+        .then(res => res.text())
+        .then(text => {
+          setTextContent(text);
+          setTextLoading(false);
+        })
+        .catch(() => {
+          setTextLoading(false);
+        });
+    }
+  }, [previewUrl, fileType, fileName, open]);
+
   const loadPreview = async () => {
     setLoading(true);
     setError(null);
 
     try {
-      const { data: publicUrl } = supabase.storage
-        .from(bucketName)
-        .getPublicUrl(filePath);
-
-      if (publicUrl) {
-        setPreviewUrl(publicUrl.publicUrl);
+      const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+      const token = localStorage.getItem('auth_token');
+      
+      // Construct preview URL from file_path
+      // If file_path is already a full URL, use it; otherwise construct from API
+      let previewUrlStr: string;
+      if (filePath.startsWith('http')) {
+        previewUrlStr = filePath;
+      } else {
+        // Remove /api if present and construct URL
+        const baseUrl = API_URL.replace('/api', '');
+        previewUrlStr = `${baseUrl}${filePath}`;
       }
+
+      setPreviewUrl(previewUrlStr);
     } catch (err) {
       console.error('Error loading preview:', err);
       setError('Failed to load preview');
@@ -63,10 +94,26 @@ export function FilePreview({
 
   const handleDownload = async () => {
     try {
-      const { data, error } = await supabase.storage.from(bucketName).download(filePath);
-      if (error) throw error;
+      const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+      const token = localStorage.getItem('auth_token');
+      
+      // Construct download URL from file_path
+      let downloadUrl: string;
+      if (filePath.startsWith('http')) {
+        downloadUrl = filePath;
+      } else {
+        const baseUrl = API_URL.replace('/api', '');
+        downloadUrl = `${baseUrl}${filePath}`;
+      }
 
-      const url = URL.createObjectURL(data);
+      const response = await fetch(downloadUrl, {
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+      });
+
+      if (!response.ok) throw new Error('Failed to download file');
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = fileName;
@@ -83,6 +130,17 @@ export function FilePreview({
   const isPDF = fileType === 'application/pdf';
   const isVideo = fileType.startsWith('video/');
   const isAudio = fileType.startsWith('audio/');
+  const isText = fileType.startsWith('text/') || fileType === 'application/json';
+  const isCode = fileType.includes('javascript') || fileType.includes('typescript') || 
+                 fileType.includes('xml') || fileType.includes('html') || 
+                 fileType.includes('css') || fileType.includes('json');
+  const isOfficeDoc = fileType.includes('wordprocessingml') || 
+                     fileType.includes('spreadsheetml') || 
+                     fileType.includes('presentationml') ||
+                     fileType === 'application/msword' ||
+                     fileType === 'application/vnd.ms-excel' ||
+                     fileType === 'application/vnd.ms-powerpoint';
+  const isCSV = fileType === 'text/csv' || fileName.endsWith('.csv');
 
   const renderPreview = () => {
     if (loading) {
@@ -149,6 +207,36 @@ export function FilePreview({
       );
     }
 
+    if (isText || isCode || isCSV) {
+      if (textLoading) {
+        return (
+          <div className="flex items-center justify-center h-[60vh]">
+            <Loader2 className="w-8 h-8 animate-spin" />
+          </div>
+        );
+      }
+
+      return (
+        <div className="h-[60vh] overflow-auto">
+          <pre className="p-4 bg-secondary/30 rounded-lg text-sm font-mono whitespace-pre-wrap break-words">
+            <code>{textContent}</code>
+          </pre>
+        </div>
+      );
+    }
+
+    if (isOfficeDoc) {
+      // Use Office Online viewer or Google Docs viewer as fallback
+      const googleDocsViewerUrl = `https://docs.google.com/viewer?url=${encodeURIComponent(previewUrl)}&embedded=true`;
+      return (
+        <iframe
+          src={googleDocsViewerUrl}
+          className="w-full h-[60vh] rounded-lg border border-border"
+          title={fileName}
+        />
+      );
+    }
+
     // Fallback for other file types
     return (
       <div className="flex flex-col items-center justify-center h-[40vh] text-muted-foreground">
@@ -171,6 +259,7 @@ export function FilePreview({
               Download
             </Button>
           </div>
+          <DialogDescription>File preview</DialogDescription>
         </DialogHeader>
         <div className="overflow-auto">{renderPreview()}</div>
       </DialogContent>

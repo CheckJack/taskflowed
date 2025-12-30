@@ -40,6 +40,65 @@ export interface Task {
   deadline: Date;
   createdAt: Date;
   updatedAt: Date;
+  estimatedHours: number | null;
+  actualHours: number | null;
+  order: number;
+  startDate?: Date;
+  isRecurring?: boolean;
+  recurrencePattern?: 'daily' | 'weekly' | 'monthly' | 'yearly';
+  recurrenceInterval?: number;
+  recurrenceEndDate?: Date;
+  recurrenceCount?: number;
+  parentTaskId?: string;
+  nextOccurrenceDate?: Date;
+}
+
+export interface TaskDependency {
+  id: string;
+  taskId: string;
+  dependsOnTaskId: string;
+  dependencyType: 'blocks' | 'precedes' | 'related';
+  dependsOnTitle?: string;
+  dependsOnStatus?: TaskStatus;
+  createdAt: Date;
+}
+
+export interface TaskComment {
+  id: string;
+  taskId: string;
+  userId: string;
+  userName?: string;
+  userAvatar?: string;
+  content: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface TaskAttachment {
+  id: string;
+  taskId: string;
+  userId: string;
+  userName?: string;
+  fileName: string;
+  originalFileName: string;
+  filePath: string;
+  fileSize: number;
+  fileType: string;
+  uploadedAt: Date;
+}
+
+export interface TaskTemplate {
+  id: string;
+  name: string;
+  title: string;
+  description?: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  estimatedHours?: number;
+  userId?: string;
+  isPublic: boolean;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface Notification {

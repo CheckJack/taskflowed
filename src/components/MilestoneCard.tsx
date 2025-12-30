@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
+import { Droppable, Draggable } from '@hello-pangea/dnd';
 import { useApp, Milestone, Task } from '@/context/AppContext';
 import { getMilestoneProgress, formatDeadline, getDeadlineStatus } from '@/lib/dateUtils';
 import { TaskCard } from './TaskCard';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { 
   ChevronDown, 
   ChevronRight, 
@@ -31,13 +32,15 @@ import {
 interface MilestoneCardProps {
   milestone: Milestone;
   tasks: Task[];
+  selectedTasks?: string[];
+  onTaskSelect?: (taskId: string, isSelected: boolean) => void;
 }
 
-export function MilestoneCard({ milestone, tasks }: MilestoneCardProps) {
+export function MilestoneCard({ milestone, tasks, selectedTasks = [], onTaskSelect }: MilestoneCardProps) {
   const [isExpanded, setIsExpanded] = useState(true);
   const [showCreateTask, setShowCreateTask] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const { users, deleteMilestone, reorderTasks } = useApp();
+  const { users, deleteMilestone } = useApp();
 
   const progress = getMilestoneProgress(tasks);
   const deadlineStatus = getDeadlineStatus(milestone.deadline, progress === 100 ? 'done' : 'todo');
@@ -48,21 +51,6 @@ export function MilestoneCard({ milestone, tasks }: MilestoneCardProps) {
 
   // Sort tasks by order for display
   const sortedTasks = [...tasks].sort((a, b) => a.order - b.order);
-
-  const handleDragEnd = async (result: DropResult) => {
-    if (!result.destination) return;
-
-    const sourceIndex = result.source.index;
-    const destIndex = result.destination.index;
-
-    if (sourceIndex === destIndex) return;
-
-    const taskId = result.draggableId;
-    const task = tasks.find(t => t.id === taskId);
-    if (!task) return;
-
-    await reorderTasks(taskId, task.status, sourceIndex, destIndex, sortedTasks);
-  };
 
   return (
     <motion.div
@@ -172,49 +160,59 @@ export function MilestoneCard({ milestone, tasks }: MilestoneCardProps) {
             transition={{ duration: 0.2 }}
             className="border-t border-border"
           >
-            <DragDropContext onDragEnd={handleDragEnd}>
-              <Droppable droppableId={`milestone-${milestone.id}`}>
-                {(provided, snapshot) => (
-                  <div 
-                    ref={provided.innerRef}
-                    {...provided.droppableProps}
-                    className={cn(
-                      "p-4 space-y-2 transition-colors",
-                      snapshot.isDraggingOver && "bg-primary/5"
-                    )}
-                  >
-                    {sortedTasks.map((task, index) => {
-                      const assignee = users.find(u => u.id === task.assigneeId);
-                      return (
-                        <Draggable key={task.id} draggableId={task.id} index={index}>
-                          {(provided, snapshot) => (
+            <Droppable droppableId={`milestone-${milestone.id}`}>
+              {(provided, snapshot) => (
+                <div 
+                  ref={provided.innerRef}
+                  {...provided.droppableProps}
+                  className={cn(
+                    "p-4 space-y-2 transition-colors",
+                    snapshot.isDraggingOver && "bg-primary/5"
+                  )}
+                >
+                  {sortedTasks.map((task, index) => {
+                    const assignee = users.find(u => u.id === task.assigneeId);
+                    const isSelected = selectedTasks.includes(task.id);
+                    return (
+                      <Draggable key={task.id} draggableId={task.id} index={index}>
+                        {(provided, snapshot) => (
+                          <div
+                            ref={provided.innerRef}
+                            {...provided.draggableProps}
+                            className={cn(
+                              "flex items-center gap-2 group",
+                              snapshot.isDragging && "opacity-90",
+                              isSelected && "bg-primary/10 rounded-lg p-2"
+                            )}
+                          >
+                            {onTaskSelect && (
+                              <Checkbox
+                                checked={isSelected}
+                                onCheckedChange={(checked) => {
+                                  onTaskSelect(task.id, checked === true);
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="shrink-0"
+                              />
+                            )}
                             <div
-                              ref={provided.innerRef}
-                              {...provided.draggableProps}
-                              className={cn(
-                                "flex items-center gap-2 group",
-                                snapshot.isDragging && "opacity-90"
-                              )}
+                              {...provided.dragHandleProps}
+                              className="opacity-0 group-hover:opacity-100 transition-opacity cursor-grab active:cursor-grabbing p-1"
                             >
-                              <div
-                                {...provided.dragHandleProps}
-                                className="opacity-0 group-hover:opacity-100 transition-opacity cursor-grab active:cursor-grabbing p-1"
-                              >
-                                <GripVertical className="w-4 h-4 text-muted-foreground" />
-                              </div>
-                              <div className="flex-1">
-                                <TaskCard task={task} assignee={assignee} />
-                              </div>
+                              <GripVertical className="w-4 h-4 text-muted-foreground" />
                             </div>
-                          )}
-                        </Draggable>
-                      );
-                    })}
-                    {provided.placeholder}
-                  </div>
-                )}
-              </Droppable>
-            </DragDropContext>
+                            <div className="flex-1">
+                              <TaskCard task={task} assignee={assignee} />
+                            </div>
+                          </div>
+                        )}
+                      </Draggable>
+                    );
+                  })}
+                  {provided.placeholder}
+                </div>
+              )}
+            </Droppable>
           </motion.div>
         )}
       </AnimatePresence>
